@@ -1,6 +1,7 @@
 package com.boumusic.player.ftp
 
 import android.content.Context
+import android.os.Build
 import com.boumusic.player.model.FtpConfig
 import com.boumusic.player.model.FtpItem
 import com.boumusic.player.smb.SmbManager
@@ -10,13 +11,20 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
+import org.apache.commons.net.ftp.FTPFile
 import org.apache.commons.net.ftp.FTPReply
+import org.apache.commons.net.ftp.FTPSClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.UUID
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 import kotlin.coroutines.coroutineContext
 
 class FtpManager(private val context: Context? = null) {
@@ -37,6 +45,30 @@ class FtpManager(private val context: Context? = null) {
 
     private val profilesFile: File?
         get() = context?.let { File(it.filesDir, "ftp_profiles.json") }
+
+    internal fun sanitizeHostAndPort(config: FtpConfig): Pair<String, Int> {
+        var h = config.host.trim()
+            .removePrefix("ftp://")
+            .removePrefix("ftps://")
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .removePrefix("smb://")
+            .removePrefix("\\\\")
+            .trimEnd('/')
+            .trim()
+
+        var p = config.port
+        if (h.contains(":")) {
+            val idx = h.lastIndexOf(':')
+            val pCandidate = h.substring(idx + 1).toIntOrNull()
+            if (pCandidate != null && pCandidate in 1..65535) {
+                p = pCandidate
+                h = h.substring(0, idx).trim()
+            }
+        }
+        val effectivePort = if (p in 1..65535) p else if (config.isSmb) 445 else if (config.isWebDav) 443 else 21
+        return h to effectivePort
+    }
 
     suspend fun getSavedConfigs(): List<FtpConfig> = withContext(Dispatchers.IO) {
         val list = mutableListOf<FtpConfig>()
@@ -59,7 +91,8 @@ class FtpManager(private val context: Context? = null) {
                         isWebDav = o.optBoolean("isWebDav", false),
                         webDavPath = o.optString("webDavPath", "/"),
                         isSmb = o.optBoolean("isSmb", false),
-                        smbShare = o.optString("smbShare", "")
+                        smbShare = o.optString("smbShare", ""),
+                        isSubsonic = o.optBoolean("isSubsonic", false)
                     )
                 )
             }
@@ -69,29 +102,33 @@ class FtpManager(private val context: Context? = null) {
         list
     }
 
+    private fun writeConfigs(file: File, list: List<FtpConfig>) {
+        val arr = JSONArray()
+        for (c in list) {
+            val o = JSONObject()
+            o.put("id", c.id)
+            o.put("name", c.name)
+            o.put("host", c.host)
+            o.put("port", c.port)
+            o.put("username", c.username)
+            o.put("password", c.password)
+            o.put("isFtps", c.isFtps)
+            o.put("isWebDav", c.isWebDav)
+            o.put("webDavPath", c.webDavPath)
+            o.put("isSmb", c.isSmb)
+            o.put("smbShare", c.smbShare)
+            o.put("isSubsonic", c.isSubsonic)
+            arr.put(o)
+        }
+        file.writeText(arr.toString(2), Charsets.UTF_8)
+    }
+
     suspend fun saveConfig(config: FtpConfig) = withContext(Dispatchers.IO) {
         val file = profilesFile ?: return@withContext
         val list = getSavedConfigs().filter { it.id != config.id }.toMutableList()
         list.add(0, config)
-
         try {
-            val arr = JSONArray()
-            for (c in list) {
-                val o = JSONObject()
-                o.put("id", c.id)
-                o.put("name", c.name)
-                o.put("host", c.host)
-                o.put("port", c.port)
-                o.put("username", c.username)
-                o.put("password", c.password)
-                o.put("isFtps", c.isFtps)
-                o.put("isWebDav", c.isWebDav)
-                o.put("webDavPath", c.webDavPath)
-                o.put("isSmb", c.isSmb)
-                o.put("smbShare", c.smbShare)
-                arr.put(o)
-            }
-            file.writeText(arr.toString(2), Charsets.UTF_8)
+            writeConfigs(file, list)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -101,41 +138,48 @@ class FtpManager(private val context: Context? = null) {
         val file = profilesFile ?: return@withContext
         val list = getSavedConfigs().filter { it.id != id }
         try {
-            val arr = JSONArray()
-            for (c in list) {
-                val o = JSONObject()
-                o.put("id", c.id)
-                o.put("name", c.name)
-                o.put("host", c.host)
-                o.put("port", c.port)
-                o.put("username", c.username)
-                o.put("password", c.password)
-                o.put("isFtps", c.isFtps)
-                o.put("isWebDav", c.isWebDav)
-                o.put("webDavPath", c.webDavPath)
-                o.put("isSmb", c.isSmb)
-                o.put("smbShare", c.smbShare)
-                arr.put(o)
-            }
-            file.writeText(arr.toString(2), Charsets.UTF_8)
+            writeConfigs(file, list)
         } catch (e: Exception) {
             e.printStackTrace()
         }
     }
 
     private fun createFtpClient(config: FtpConfig): FTPClient {
-        return if (config.isFtps) {
-            org.apache.commons.net.ftp.FTPSClient("TLS").apply {
+        val client = if (config.isFtps) {
+            val trustAllManager = arrayOf<TrustManager>(
+                object : X509TrustManager {
+                    override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+                    override fun checkClientTrusted(certs: Array<X509Certificate>, authType: String) {}
+                    override fun checkServerTrusted(certs: Array<X509Certificate>, authType: String) {}
+                }
+            )
+            val sslContext = SSLContext.getInstance("TLS")
+            sslContext.init(null, trustAllManager, SecureRandom())
+            FTPSClient(sslContext).apply {
                 needClientAuth = false
                 wantClientAuth = false
             }
         } else {
             FTPClient()
         }
+
+        client.connectTimeout = 10000
+        client.defaultTimeout = 15000
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                client.setDataTimeout(java.time.Duration.ofMillis(12000))
+            } catch (_: Throwable) {}
+        }
+        client.controlEncoding = "UTF-8"
+        client.autodetectUTF8 = true
+        try {
+            client.setPassiveNatWorkaroundStrategy { client.remoteAddress?.hostAddress ?: it }
+        } catch (_: Throwable) {}
+        return client
     }
 
     private fun configurePostLogin(client: FTPClient) {
-        if (client is org.apache.commons.net.ftp.FTPSClient) {
+        if (client is FTPSClient) {
             try {
                 client.execPBSZ(0)
                 client.execPROT("P")
@@ -143,6 +187,51 @@ class FtpManager(private val context: Context? = null) {
                 e.printStackTrace()
             }
         }
+    }
+
+    private fun friendlyFtpException(e: Throwable, host: String, port: Int): Exception {
+        val msg = e.message ?: ""
+        return when {
+            msg.contains("EPERM", ignoreCase = true) || msg.contains("Permission denied", ignoreCase = true) ->
+                Exception("Acceso bloqueado a la red local ($host:$port). Concede el permiso 'Red local' en Ajustes > Aplicaciones > Boumusic > Permisos.")
+            msg.contains("ECONNREFUSED", ignoreCase = true) || msg.contains("Connection refused", ignoreCase = true) ->
+                Exception("Conexión rechazada en $host:$port. Comprueba que la IP, el puerto y el servidor FTP estén activos.")
+            e is java.net.SocketTimeoutException || msg.contains("timed out", ignoreCase = true) ->
+                Exception("Tiempo de espera agotado conectando a $host:$port. Comprueba que estás en el mismo Wi-Fi y que el firewall/permiso de red local lo permite.")
+            e is java.net.UnknownHostException ->
+                Exception("No se encuentra el host '$host'. Comprueba la dirección IP o nombre del servidor.")
+            else ->
+                Exception(msg.ifBlank { "Error al conectar con $host:$port (${e.javaClass.simpleName})" })
+        }
+    }
+
+    private fun fetchFiles(client: FTPClient, targetPath: String): Array<FTPFile>? {
+        if (targetPath == "/" || targetPath.isEmpty()) {
+            val current = client.listFiles()
+            if (current != null && current.isNotEmpty()) return current
+            val empty = client.listFiles("")
+            if (empty != null && empty.isNotEmpty()) return empty
+            val slash = client.listFiles("/")
+            if (slash != null && slash.isNotEmpty()) return slash
+            return current ?: empty ?: slash
+        }
+
+        val direct = client.listFiles(targetPath)
+        if (direct != null && direct.isNotEmpty()) return direct
+
+        if (client.changeWorkingDirectory(targetPath)) {
+            val res = client.listFiles()
+            try { client.changeToParentDirectory() } catch (_: Exception) {}
+            if (res != null && res.isNotEmpty()) return res
+        }
+
+        val alt = if (targetPath.startsWith("/")) targetPath.removePrefix("/") else "/$targetPath"
+        return client.listFiles(alt) ?: direct
+    }
+
+    private fun isAudioExtension(name: String): Boolean {
+        val ext = name.substringAfterLast(".", "").lowercase()
+        return ext in setOf("mp3", "flac", "wav", "ogg", "m4a", "aac", "opus", "wma")
     }
 
     suspend fun connect(config: FtpConfig): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -168,21 +257,29 @@ class FtpManager(private val context: Context? = null) {
             }
         }
 
-        val client = createFtpClient(config)
+        val (host, port) = sanitizeHostAndPort(config)
+        if (host.isBlank()) {
+            return@withContext Result.failure(Exception("La dirección IP o host no puede estar vacía"))
+        }
+
+        val sanitizedConfig = config.copy(
+            host = host,
+            port = port,
+            username = config.username.trim().ifBlank { "anonymous" }
+        )
+
+        var client: FTPClient? = null
         try {
-            client.connectTimeout = 10000
-            client.defaultTimeout = 15000
-            client.connect(config.host, config.port)
+            client = createFtpClient(sanitizedConfig)
+            client.connect(host, port)
 
             val reply = client.replyCode
             if (!FTPReply.isPositiveCompletion(reply)) {
                 client.disconnect()
-                return@withContext Result.failure(Exception("Servidor FTP rechazó la conexión (Código: $reply)"))
+                return@withContext Result.failure(Exception("El servidor FTP rechazó la conexión (Código: $reply)"))
             }
 
-            val user = config.username.ifBlank { "anonymous" }
-            val pass = config.password
-            val loggedIn = client.login(user, pass)
+            val loggedIn = client.login(sanitizedConfig.username, sanitizedConfig.password)
             if (!loggedIn) {
                 client.disconnect()
                 return@withContext Result.failure(Exception("Autenticación fallida: usuario o contraseña incorrectos"))
@@ -191,12 +288,14 @@ class FtpManager(private val context: Context? = null) {
             configurePostLogin(client)
             client.enterLocalPassiveMode()
             client.setFileType(FTP.BINARY_FILE_TYPE)
-            activeConfig = config
-            saveConfig(config)
-            client.disconnect()
+            activeConfig = sanitizedConfig
+            saveConfig(sanitizedConfig)
+            try { client.disconnect() } catch (_: Exception) {}
             Result.success(true)
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (e: Throwable) {
+            Result.failure(friendlyFtpException(e, host, port))
+        } finally {
+            try { if (client?.isConnected == true) client.disconnect() } catch (_: Exception) {}
         }
     }
 
@@ -220,34 +319,67 @@ class FtpManager(private val context: Context? = null) {
             }
         }
 
-        val client = createFtpClient(config)
+        val (host, port) = sanitizeHostAndPort(config)
+        var client: FTPClient? = null
         try {
-            client.connectTimeout = 10000
-            client.defaultTimeout = 15000
-            client.connect(config.host, config.port)
-            client.login(config.username.ifBlank { "anonymous" }, config.password)
+            client = createFtpClient(config)
+            client.connect(host, port)
+            val loggedIn = client.login(config.username.trim().ifBlank { "anonymous" }, config.password)
+            if (!loggedIn) {
+                return@withContext Result.failure(Exception("Autenticación fallida en $host:$port"))
+            }
             configurePostLogin(client)
-            client.enterLocalPassiveMode()
             client.setFileType(FTP.BINARY_FILE_TYPE)
+            client.enterLocalPassiveMode()
 
             val targetPath = if (path.isBlank()) "/" else path
-            val files = client.listFiles(targetPath)
-            val items = mutableListOf<FtpItem>()
-
-            files?.forEach { f ->
-                val name = f.name
-                if (name != "." && name != "..") {
-                    val fullPath = if (targetPath.endsWith("/")) "$targetPath$name" else "$targetPath/$name"
-                    val isDir = f.isDirectory
-                    items.add(FtpItem(name = name, path = fullPath, isDirectory = isDir, size = f.size))
+            var files: Array<FTPFile>? = null
+            try {
+                files = fetchFiles(client, targetPath)
+            } catch (ePasv: Exception) {
+                // Reintentar en modo activo si el firewall bloquea puertos pasivos
+                try {
+                    client.enterLocalActiveMode()
+                    files = fetchFiles(client, targetPath)
+                } catch (_: Exception) {
+                    throw ePasv
                 }
             }
 
-            client.disconnect()
+            val items = mutableListOf<FtpItem>()
+            if (files != null && files.isNotEmpty()) {
+                for (f in files) {
+                    val name = f.name ?: continue
+                    if (name == "." || name == "..") continue
+                    val fullPath = if (targetPath.endsWith("/")) "$targetPath$name" else "$targetPath/$name"
+                    items.add(FtpItem(name = name, path = fullPath, isDirectory = f.isDirectory, size = f.size))
+                }
+            } else {
+                val names = try {
+                    if (targetPath == "/") client.listNames() ?: client.listNames("") ?: client.listNames("/")
+                    else client.listNames(targetPath) ?: client.listNames(targetPath.removePrefix("/"))
+                } catch (_: Exception) {
+                    null
+                }
+                if (names != null && names.isNotEmpty()) {
+                    for (rawName in names) {
+                        val name = rawName.substringAfterLast("/").substringAfterLast("\\").trim()
+                        if (name.isEmpty() || name == "." || name == "..") continue
+                        val fullPath = if (targetPath.endsWith("/")) "$targetPath$name" else "$targetPath/$name"
+                        val isAudio = isAudioExtension(name)
+                        val isDir = !isAudio && !name.contains(".")
+                        items.add(FtpItem(name = name, path = fullPath, isDirectory = isDir, size = 0L))
+                    }
+                }
+            }
+
+            try { client.disconnect() } catch (_: Exception) {}
             val sorted = items.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
             Result.success(sorted)
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (e: Throwable) {
+            Result.failure(friendlyFtpException(e, host, port))
+        } finally {
+            try { if (client?.isConnected == true) client.disconnect() } catch (_: Exception) {}
         }
     }
 
@@ -289,12 +421,11 @@ class FtpManager(private val context: Context? = null) {
             return@withContext Result.success(results)
         }
 
+        val (host, port) = sanitizeHostAndPort(config)
         val client = createFtpClient(config)
         try {
-            client.connectTimeout = 10000
-            client.defaultTimeout = 15000
-            client.connect(config.host, config.port)
-            client.login(config.username.ifBlank { "anonymous" }, config.password)
+            client.connect(host, port)
+            client.login(config.username.trim().ifBlank { "anonymous" }, config.password)
             configurePostLogin(client)
             client.enterLocalPassiveMode()
             client.setFileType(FTP.BINARY_FILE_TYPE)
@@ -304,7 +435,7 @@ class FtpManager(private val context: Context? = null) {
                 if (depth > maxDepth) continue
 
                 val files = try {
-                    client.listFiles(currentDir)
+                    fetchFiles(client, currentDir)
                 } catch (e: Exception) {
                     null
                 } ?: continue
@@ -336,11 +467,11 @@ class FtpManager(private val context: Context? = null) {
                 }
             }
 
-            try { client.disconnect() } catch (ignored: Exception) {}
+            try { client.disconnect() } catch (_: Exception) {}
             Result.success(results)
-        } catch (e: Exception) {
-            try { client.disconnect() } catch (ignored: Exception) {}
-            Result.failure(e)
+        } catch (e: Throwable) {
+            try { client.disconnect() } catch (_: Exception) {}
+            Result.failure(friendlyFtpException(e, host, port))
         }
     }
 
@@ -385,12 +516,11 @@ class FtpManager(private val context: Context? = null) {
             return@withContext Result.success(sorted)
         }
 
+        val (host, port) = sanitizeHostAndPort(config)
         val client = createFtpClient(config)
         try {
-            client.connectTimeout = 10000
-            client.defaultTimeout = 15000
-            client.connect(config.host, config.port)
-            client.login(config.username.ifBlank { "anonymous" }, config.password)
+            client.connect(host, port)
+            client.login(config.username.trim().ifBlank { "anonymous" }, config.password)
             configurePostLogin(client)
             client.enterLocalPassiveMode()
             client.setFileType(FTP.BINARY_FILE_TYPE)
@@ -400,7 +530,7 @@ class FtpManager(private val context: Context? = null) {
                 if (depth > maxDepth) continue
 
                 val files = try {
-                    client.listFiles(currentDir)
+                    fetchFiles(client, currentDir)
                 } catch (e: Exception) {
                     null
                 } ?: continue
@@ -430,14 +560,14 @@ class FtpManager(private val context: Context? = null) {
                 }
             }
 
-            try { client.disconnect() } catch (ignored: Exception) {}
+            try { client.disconnect() } catch (_: Exception) {}
             val sorted = results.sortedWith(
                 compareBy({ it.path.substringBeforeLast("/") }, { it.name.lowercase() })
             )
             Result.success(sorted)
-        } catch (e: Exception) {
-            try { client.disconnect() } catch (ignored: Exception) {}
-            Result.failure(e)
+        } catch (e: Throwable) {
+            try { client.disconnect() } catch (_: Exception) {}
+            Result.failure(friendlyFtpException(e, host, port))
         }
     }
 
@@ -445,11 +575,11 @@ class FtpManager(private val context: Context? = null) {
         val config = activeConfig ?: return null
         if (config.isWebDav || config.isSmb) return null
         return try {
+            val (host, port) = sanitizeHostAndPort(config)
             val client = createFtpClient(config)
-            client.connectTimeout = 10000
             client.defaultTimeout = 30000
-            client.connect(config.host, config.port)
-            client.login(config.username.ifBlank { "anonymous" }, config.password)
+            client.connect(host, port)
+            client.login(config.username.trim().ifBlank { "anonymous" }, config.password)
             configurePostLogin(client)
             client.enterLocalPassiveMode()
             client.setFileType(FTP.BINARY_FILE_TYPE)
@@ -486,30 +616,37 @@ class FtpManager(private val context: Context? = null) {
             return@withContext if (success) Result.success(true) else Result.failure(Exception("Error al descargar archivo de WebDAV"))
         }
 
-        val client = createFtpClient(config)
+        val (host, port) = sanitizeHostAndPort(config)
+        var client: FTPClient? = null
         try {
-            client.connect(config.host, config.port)
-            client.login(config.username.ifBlank { "anonymous" }, config.password)
+            client = createFtpClient(config)
+            client.connect(host, port)
+            client.login(config.username.trim().ifBlank { "anonymous" }, config.password)
             configurePostLogin(client)
             client.enterLocalPassiveMode()
             client.setFileType(FTP.BINARY_FILE_TYPE)
 
-            val inputStream: InputStream = client.retrieveFileStream(remotePath) ?: return@withContext Result.failure(Exception("No se pudo abrir el archivo remoto"))
-            val outputStream = FileOutputStream(destFile)
+            val alt = if (remotePath.startsWith("/")) remotePath.removePrefix("/") else "/$remotePath"
+            val inputStream: InputStream = client.retrieveFileStream(remotePath)
+                ?: client.retrieveFileStream(alt)
+                ?: return@withContext Result.failure(Exception("No se pudo abrir el archivo remoto"))
 
-            val buffer = ByteArray(32768)
-            var bytesRead: Int
-            while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                outputStream.write(buffer, 0, bytesRead)
+            inputStream.use { inp ->
+                FileOutputStream(destFile).use { out ->
+                    val buffer = ByteArray(32768)
+                    var bytesRead: Int
+                    while (inp.read(buffer).also { bytesRead = it } != -1) {
+                        out.write(buffer, 0, bytesRead)
+                    }
+                    out.flush()
+                }
             }
-            outputStream.flush()
-            outputStream.close()
-            inputStream.close()
             client.completePendingCommand()
-            client.disconnect()
             Result.success(true)
-        } catch (e: Exception) {
-            Result.failure(e)
+        } catch (e: Throwable) {
+            Result.failure(friendlyFtpException(e, host, port))
+        } finally {
+            try { if (client?.isConnected == true) client.disconnect() } catch (_: Exception) {}
         }
     }
 
@@ -528,18 +665,16 @@ class FtpManager(private val context: Context? = null) {
             return@withContext webDavManager.uploadFile(config, remoteDir, localFile, onProgress)
         }
 
+        val (host, port) = sanitizeHostAndPort(config)
         var client: FTPClient? = null
         try {
             client = createFtpClient(config)
             client.connectTimeout = 15000
             client.defaultTimeout = 20000
-            client.connect(config.host, config.port)
+            client.connect(host, port)
 
-            val loginOk = if (config.username.isBlank()) {
-                client.login("anonymous", "")
-            } else {
-                client.login(config.username, config.password)
-            }
+            val user = config.username.trim().ifBlank { "anonymous" }
+            val loginOk = client.login(user, config.password)
             if (!loginOk) {
                 return@withContext Result.failure(Exception("Fallo de autenticación FTP: ${client.replyString}"))
             }
@@ -581,9 +716,9 @@ class FtpManager(private val context: Context? = null) {
             }
             val completed = client.completePendingCommand()
             if (completed) Result.success(Unit) else Result.failure(Exception("Subida incompleta: ${client.replyString}"))
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             e.printStackTrace()
-            Result.failure(e)
+            Result.failure(friendlyFtpException(e, host, port))
         } finally {
             try {
                 if (client != null && client.isConnected) {
@@ -611,14 +746,13 @@ class FtpManager(private val context: Context? = null) {
             return@withContext Result.failure(Exception("Los servidores Subsonic/Navidrome no permiten borrar archivos"))
         }
 
+        val (host, port) = sanitizeHostAndPort(config)
         var client: FTPClient? = null
         try {
             client = createFtpClient(config)
-            client.connectTimeout = 10000
-            client.defaultTimeout = 15000
-            client.connect(config.host, config.port)
+            client.connect(host, port)
 
-            val loginOk = client.login(config.username.ifBlank { "anonymous" }, config.password)
+            val loginOk = client.login(config.username.trim().ifBlank { "anonymous" }, config.password)
             if (!loginOk) {
                 return@withContext Result.failure(Exception("Fallo de autenticación FTP: ${client.replyString?.trim()}"))
             }
@@ -626,15 +760,16 @@ class FtpManager(private val context: Context? = null) {
             configurePostLogin(client)
             client.enterLocalPassiveMode()
 
-            val deleted = client.deleteFile(remotePath)
+            val alt = if (remotePath.startsWith("/")) remotePath.removePrefix("/") else "/$remotePath"
+            val deleted = client.deleteFile(remotePath) || client.deleteFile(alt)
             if (deleted) {
                 Result.success(Unit)
             } else {
                 Result.failure(Exception("El servidor FTP no permitió borrar el archivo (${client.replyString?.trim() ?: "sin permiso"})"))
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             e.printStackTrace()
-            Result.failure(e)
+            Result.failure(friendlyFtpException(e, host, port))
         } finally {
             try {
                 if (client != null && client.isConnected) {

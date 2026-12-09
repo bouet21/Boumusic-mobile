@@ -123,4 +123,16 @@ class BoumusicLogicTest {
             )
         )
     }
+
+    @Test
+    fun testFtpSanitizeHostAndPort() {
+        val mgr = com.boumusic.player.ftp.FtpManager()
+        val (h1, p1) = mgr.sanitizeHostAndPort(FtpConfig(host = "  ftp://192.168.1.50:2121/ ", port = 21))
+        assertEquals("192.168.1.50", h1)
+        assertEquals(2121, p1)
+
+        val (h2, p2) = mgr.sanitizeHostAndPort(FtpConfig(host = "192.168.1.20 ", port = 21))
+        assertEquals("192.168.1.20", h2)
+        assertEquals(21, p2)
+    }
 }

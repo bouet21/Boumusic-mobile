@@ -1,7 +1,13 @@
 package com.boumusic.player.ui.screens
 
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -122,6 +128,44 @@ fun FtpScreen(
 
     var showAddServerDialog by remember { mutableStateOf(false) }
     var itemPendingDelete by remember { mutableStateOf<FtpItem?>(null) }
+    var pendingConnectConfig by remember { mutableStateOf<FtpConfig?>(null) }
+
+    // En Android 17 (API 37+), solicitar permiso ACCESS_LOCAL_NETWORK antes de conectar a servidores LAN
+    val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val cfg = pendingConnectConfig
+        pendingConnectConfig = null
+        if (cfg != null) {
+            if (granted) {
+                viewModel.connectFtp(cfg)
+            } else {
+                Toast.makeText(
+                    context,
+                    "Se necesita el permiso de Red Local en Android 17 para conectar a servidores FTP/SMB/WebDAV",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    val safeConnect: (FtpConfig) -> Unit = { cfg ->
+        if (Build.VERSION.SDK_INT >= 37 &&
+            ContextCompat.checkSelfPermission(context, "android.permission.ACCESS_LOCAL_NETWORK") != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingConnectConfig = cfg
+            localNetworkPermissionLauncher.launch("android.permission.ACCESS_LOCAL_NETWORK")
+        } else {
+            viewModel.connectFtp(cfg)
+        }
+    }
+
+    // Cerrar el diálogo automáticamente al completar la conexión
+    LaunchedEffect(isConnected) {
+        if (isConnected) {
+            showAddServerDialog = false
+        }
+    }
 
     if (itemPendingDelete != null) {
         val targetItem = itemPendingDelete!!
@@ -268,7 +312,34 @@ fun FtpScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (!errorMessage.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF3B1818))
+                        .border(1.dp, Color(0xFFFF5252).copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CloudOff,
+                        contentDescription = null,
+                        tint = Color(0xFFFF5252),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = errorMessage!!,
+                        color = Color(0xFFFF8A80),
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
             if (savedConfigs.isEmpty()) {
                 // Estado vacío: bienvenida y botón grande
@@ -331,7 +402,7 @@ fun FtpScreen(
                         ServerCard(
                             config = cfg,
                             isLoading = isLoading,
-                            onConnect = { viewModel.connectFtp(cfg) },
+                            onConnect = { safeConnect(cfg) },
                             onDelete = { viewModel.deleteSavedFtpConfig(cfg.id) }
                         )
                         Spacer(modifier = Modifier.height(10.dp))
@@ -600,7 +671,7 @@ fun FtpScreen(
             errorMessage = errorMessage,
             onDismiss = { showAddServerDialog = false },
             onConnect = { config ->
-                viewModel.connectFtp(config)
+                safeConnect(config)
             }
         )
     }
