@@ -27,6 +27,11 @@ object SpotifyEmbedResolver {
         Pattern.CASE_INSENSITIVE
     )
 
+    private val YOUTUBE_URL_REGEX = Pattern.compile(
+        "(?:https?://)?(?:(?:www|m|music)\\.)?(?:youtube\\.com/(?:watch\\?[^\\s]*v=|shorts/|embed/)|youtu\\.be/)([A-Za-z0-9_-]{11})",
+        Pattern.CASE_INSENSITIVE
+    )
+
     suspend fun resolve(query: String, limit: Int = 30): List<DownloadTrackItem> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return@withContext emptyList()
@@ -45,20 +50,84 @@ object SpotifyEmbedResolver {
             return@withContext resolveSpotifyEmbed(type, id, "https://open.spotify.com/$type/$id")
         }
 
+        val ytMatcher = YOUTUBE_URL_REGEX.matcher(trimmed)
+        if (ytMatcher.find()) {
+            val videoId = ytMatcher.group(1) ?: ""
+            if (videoId.isNotBlank()) {
+                return@withContext resolveYouTubeDirectUrl(videoId)
+            }
+        }
+
         resolveTextSearch(trimmed, limit)
+    }
+
+    private fun resolveYouTubeDirectUrl(videoId: String): List<DownloadTrackItem> {
+        val canonicalUrl = "https://www.youtube.com/watch?v=$videoId"
+        return try {
+            val oembedUrl = "https://www.youtube.com/oembed?url=" + URLEncoder.encode(canonicalUrl, "UTF-8") + "&format=json"
+            val req = Request.Builder()
+                .url(oembedUrl)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful && resp.body != null) {
+                    val json = JSONObject(resp.body!!.string())
+                    val rawTitle = json.optString("title", "YouTube Audio")
+                    val author = json.optString("author_name", "YouTube").removeSuffix(" - Topic").trim()
+                    val thumb = json.optString("thumbnail_url", "https://i.ytimg.com/vi/$videoId/hqdefault.jpg")
+                    val (parsedArtist, parsedTitle) = AudioMetadataHelper.parseFileNameMetadata(rawTitle)
+                    val finalArtist = if (parsedArtist.equals("Desconocido", ignoreCase = true) || parsedArtist.isBlank()) author else parsedArtist
+                    listOf(
+                        DownloadTrackItem(
+                            id = videoId,
+                            title = parsedTitle.ifBlank { rawTitle },
+                            artist = finalArtist.ifBlank { "YouTube" },
+                            album = "YouTube",
+                            durationMs = 0L,
+                            coverUrl = thumb.ifBlank { null },
+                            spotifyUrl = canonicalUrl
+                        )
+                    )
+                } else {
+                    listOf(
+                        DownloadTrackItem(
+                            id = videoId,
+                            title = "YouTube ($videoId)",
+                            artist = "YouTube",
+                            album = "YouTube",
+                            durationMs = 0L,
+                            coverUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                            spotifyUrl = canonicalUrl
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            listOf(
+                DownloadTrackItem(
+                    id = videoId,
+                    title = "YouTube ($videoId)",
+                    artist = "YouTube",
+                    album = "YouTube",
+                    durationMs = 0L,
+                    coverUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                    spotifyUrl = canonicalUrl
+                )
+            )
+        }
     }
 
     private fun resolveSpotifyEmbed(type: String, id: String, originalUrl: String): List<DownloadTrackItem> {
         val embedUrl = "https://open.spotify.com/embed/$type/$id"
         val request = Request.Builder()
             .url(embedUrl)
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
             .build()
 
         try {
-            val response = client.newCall(request).execute()
-            val html = response.body?.string() ?: ""
-            response.close()
+            val html = client.newCall(request).execute().use { response ->
+                response.body?.string() ?: ""
+            }
 
             val scriptTag = "<script id=\"__NEXT_DATA__\" type=\"application/json\">"
             if (html.contains(scriptTag)) {
@@ -76,7 +145,11 @@ object SpotifyEmbedResolver {
                         ?.optJSONObject("image")
                         ?.optJSONArray("sources")
                         ?.optJSONObject(0)?.optString("url")
-                        ?: entity.optString("coverArt", "")
+                        ?: entity.optJSONObject("coverArt")
+                            ?.optJSONArray("sources")
+                            ?.optJSONObject(0)?.optString("url")
+                        ?: entity.optString("coverArt", "").takeIf { it.startsWith("http") }
+                        ?: ""
 
                     val trackList = entity.optJSONArray("trackList")
                     if (trackList != null && trackList.length() > 0) {
@@ -105,32 +178,58 @@ object SpotifyEmbedResolver {
                         }
                         if (list.isNotEmpty()) return list
                     }
+
+                    // Pista individual (open.spotify.com/track/{id}): extraer artistas, duración y carátula reales
+                    if (type == "track" && entityName.isNotBlank()) {
+                        val artistsArr = entity.optJSONArray("artists")
+                        val artistNames = mutableListOf<String>()
+                        if (artistsArr != null) {
+                            for (i in 0 until artistsArr.length()) {
+                                val aName = artistsArr.optJSONObject(i)?.optString("name", "") ?: ""
+                                if (aName.isNotBlank()) artistNames.add(aName)
+                            }
+                        }
+                        val singleArtist = artistNames.joinToString(", ")
+                            .ifBlank { entity.optString("subtitle", "") }
+                            .ifBlank { "Desconocido" }
+                        val singleDuration = entity.optLong("duration", 0L)
+                        return listOf(
+                            DownloadTrackItem(
+                                id = id,
+                                title = entityName,
+                                artist = singleArtist,
+                                album = entity.optString("albumName", ""),
+                                durationMs = singleDuration,
+                                coverUrl = entityCover.ifBlank { null },
+                                spotifyUrl = originalUrl
+                            )
+                        )
+                    }
                 }
             }
 
             // Fallback de pista individual vía oEmbed
             val oembedUrl = "https://open.spotify.com/oembed?url=" + URLEncoder.encode(originalUrl, "UTF-8")
             val oembedReq = Request.Builder().url(oembedUrl).build()
-            val oembedResp = client.newCall(oembedReq).execute()
-            if (oembedResp.isSuccessful) {
-                val oJson = JSONObject(oembedResp.body?.string() ?: "{}")
-                oembedResp.close()
-                val rawTitle = oJson.optString("title", "Desconocido")
-                val cover = oJson.optString("thumbnail_url", "")
-                val (artist, title) = AudioMetadataHelper.parseFileNameMetadata(rawTitle)
-                return listOf(
-                    DownloadTrackItem(
-                        id = id,
-                        title = title,
-                        artist = artist,
-                        album = "",
-                        durationMs = 0L,
-                        coverUrl = cover.ifBlank { null },
-                        spotifyUrl = originalUrl
+            client.newCall(oembedReq).execute().use { oembedResp ->
+                if (oembedResp.isSuccessful) {
+                    val oJson = JSONObject(oembedResp.body?.string() ?: "{}")
+                    val rawTitle = oJson.optString("title", "Desconocido")
+                    val cover = oJson.optString("thumbnail_url", "")
+                    val (artist, title) = AudioMetadataHelper.parseFileNameMetadata(rawTitle)
+                    return listOf(
+                        DownloadTrackItem(
+                            id = id,
+                            title = title,
+                            artist = artist,
+                            album = "",
+                            durationMs = 0L,
+                            coverUrl = cover.ifBlank { null },
+                            spotifyUrl = originalUrl
+                        )
                     )
-                )
+                }
             }
-            oembedResp.close()
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -158,13 +257,13 @@ object SpotifyEmbedResolver {
             val searchUrl = "https://www.youtube.com/results?search_query=$encoded"
             val req = Request.Builder()
                 .url(searchUrl)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
                 .header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
                 .build()
 
-            val resp = client.newCall(req).execute()
-            val html = resp.body?.string() ?: ""
-            resp.close()
+            val html = client.newCall(req).execute().use { resp ->
+                resp.body?.string() ?: ""
+            }
 
             val marker = "ytInitialData = "
             if (html.contains(marker)) {
@@ -251,13 +350,10 @@ object SpotifyEmbedResolver {
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
             .build()
 
-        val resp = client.newCall(req).execute()
-        if (!resp.isSuccessful) {
-            resp.close()
-            return emptyList()
+        val bodyStr = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            resp.body?.string() ?: "{}"
         }
-        val bodyStr = resp.body?.string() ?: "{}"
-        resp.close()
 
         val json = JSONObject(bodyStr)
         val data = json.optJSONArray("data") ?: return emptyList()
@@ -300,13 +396,10 @@ object SpotifyEmbedResolver {
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
             .build()
 
-        val resp = client.newCall(req).execute()
-        if (!resp.isSuccessful) {
-            resp.close()
-            return emptyList()
+        val bodyStr = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            resp.body?.string() ?: "{}"
         }
-        val bodyStr = resp.body?.string() ?: "{}"
-        resp.close()
 
         val json = JSONObject(bodyStr)
         val results = json.optJSONArray("results") ?: return emptyList()

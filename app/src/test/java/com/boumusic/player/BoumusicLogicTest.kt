@@ -99,4 +99,28 @@ class BoumusicLogicTest {
         assertEquals(com.boumusic.player.downloader.DestinationType.SMB, destSmb.type)
         assertEquals("Musica", destSmb.remoteSubPath)
     }
+
+    @Test
+    fun testHighFidelityResolverDiacriticsAndMatching() {
+        val resolver = com.boumusic.player.downloader.HighFidelityAudioResolver
+        assertEquals("depresion sonora", resolver.normalizeForMatch("Depresión Sonora"))
+        assertEquals("como todo el mundo", resolver.normalizeForMatch("Como todo el Mundo (Official Audio)"))
+
+        assertTrue(
+            resolver.isTrackMatch(
+                requestedArtist = "Depresión Sonora",
+                requestedTitle = "Como todo el Mundo",
+                candidateArtist = "Depresion Sonora",
+                candidateTitle = "Como Todo El Mundo"
+            )
+        )
+        assertFalse(
+            resolver.isTrackMatch(
+                requestedArtist = "Depresión Sonora",
+                requestedTitle = "Como todo el Mundo",
+                candidateArtist = "Arijit Singh",
+                candidateTitle = "Tum Hi Ho"
+            )
+        )
+    }
 }

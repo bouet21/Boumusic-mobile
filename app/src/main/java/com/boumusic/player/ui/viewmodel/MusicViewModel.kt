@@ -47,6 +47,7 @@ import com.boumusic.player.transfer.NetworkUtils
 import com.boumusic.player.transfer.TransferServer
 import com.boumusic.player.util.NotificationHelper
 import com.boumusic.player.util.ShareHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,9 +58,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -353,6 +358,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _downloadTasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val downloadTasks: StateFlow<List<DownloadTask>> = _downloadTasks.asStateFlow()
 
+    private val downloadSemaphore = Semaphore(3)
+    private val activeDownloadJobs = ConcurrentHashMap<String, Job>()
+    private var searchResolveJob: Job? = null
+
     val availableDestinations: StateFlow<List<DownloadDestination>> = _savedFtpConfigs.map { servers ->
         val list = mutableListOf<DownloadDestination>()
         list.add(
@@ -361,15 +370,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 label = "📁 Almacenamiento Local (Música)"
             )
         )
-        servers.forEach { s ->
+        servers.filter { !it.isSubsonic }.forEach { s ->
             val tag = if (s.isSmb) "🖥️ [SMB]" else if (s.isWebDav) "☁️ [WebDAV]" else "🌐 [FTP]"
-            val path = if (s.isSmb) s.cleanSmbShare else if (s.isWebDav) s.webDavPath else "/"
+            val displayPath = if (s.isSmb) s.cleanSmbShare else if (s.isWebDav) s.webDavPath else "/"
+            // Para SMB y WebDAV la raíz del share/webDavPath ya se añade en el gestor; evitar duplicarla
+            val remoteSubPath = if (s.isSmb || s.isWebDav) "" else "/"
             list.add(
                 DownloadDestination(
                     type = if (s.isSmb) DestinationType.SMB else if (s.isWebDav) DestinationType.WEBDAV else DestinationType.FTP,
-                    label = "$tag ${s.name} ($path)",
+                    label = "$tag ${s.name} ($displayPath)",
                     serverConfig = s,
-                    remoteSubPath = path
+                    remoteSubPath = remoteSubPath
                 )
             )
         }
@@ -388,13 +399,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private var _currentSearchLimit = 30
 
-    fun searchOrResolveDownloads(query: String? = null, limit: Int = 30) {
+    fun searchOrResolveDownloads(query: String? = null, limit: Int = 30, appendMode: Boolean = false) {
         val q = (query ?: _downloaderQuery.value).trim()
         if (q.isBlank()) return
         _currentSearchLimit = limit
-        viewModelScope.launch {
+        searchResolveJob?.cancel()
+        searchResolveJob = viewModelScope.launch {
             _isResolvingDownloads.value = true
             _downloadResolutionError.value = null
+            if (!appendMode) {
+                _resolvedDownloadTracks.value = emptyList()
+            }
             try {
                 val results = SpotifyEmbedResolver.resolve(q, limit = limit)
                 if (results.isEmpty()) {
@@ -402,6 +417,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     _resolvedDownloadTracks.value = results
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _downloadResolutionError.value = "Error al resolver pistas: ${e.message ?: e.toString()}"
             } finally {
@@ -414,14 +431,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val q = _downloaderQuery.value.trim()
         if (q.isBlank() || _isResolvingDownloads.value) return
         _currentSearchLimit += 25
-        searchOrResolveDownloads(q, limit = _currentSearchLimit)
+        searchOrResolveDownloads(q, limit = _currentSearchLimit, appendMode = true)
     }
 
+    private fun isDownloadTaskActive(stage: DownloadStage): Boolean =
+        stage != DownloadStage.COMPLETED && stage != DownloadStage.ERROR
+
     fun startDownload(track: DownloadTrackItem, customDest: DownloadDestination? = null) {
-        val active = _downloadTasks.value.firstOrNull { it.track.id == track.id }
-        if (active != null && (active.stage == DownloadStage.QUEUED || active.stage == DownloadStage.SEARCHING_STREAM || active.stage == DownloadStage.DOWNLOADING || active.stage == DownloadStage.UPLOADING)) {
-            return
+        val active = _downloadTasks.value.any {
+            it.track.id == track.id && isDownloadTaskActive(it.stage)
         }
+        if (active) return
 
         val dest = customDest ?: _selectedDestination.value
         val task = DownloadTask(
@@ -431,22 +451,37 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             stage = DownloadStage.QUEUED,
             statusMessage = "En cola para descargar..."
         )
-        val filtered = _downloadTasks.value.filter { it.track.id != track.id }
-        _downloadTasks.value = listOf(task) + filtered
+        _downloadTasks.update { current ->
+            listOf(task) + current.filterNot { it.track.id == track.id && !isDownloadTaskActive(it.stage) }
+        }
 
-        viewModelScope.launch {
-            downloaderEngine.executeDownload(task) { updated ->
-                val current = _downloadTasks.value.toMutableList()
-                val idx = current.indexOfFirst { it.id == updated.id }
-                if (idx != -1) {
-                    current[idx] = updated
-                    _downloadTasks.value = current
+        val job = viewModelScope.launch {
+            try {
+                downloadSemaphore.withPermit {
+                    val result = downloaderEngine.executeDownload(task) { updated ->
+                        _downloadTasks.update { current ->
+                            val idx = current.indexOfFirst { it.id == updated.id }
+                            if (idx != -1) {
+                                current.toMutableList().apply { this[idx] = updated }
+                            } else {
+                                current
+                            }
+                        }
+                    }
+                    if (result.isSuccess && dest.type == DestinationType.LOCAL) {
+                        loadSongs()
+                    }
                 }
-            }
-            if (dest.type == DestinationType.LOCAL) {
-                loadSongs()
+            } finally {
+                activeDownloadJobs.remove(task.id)
             }
         }
+        activeDownloadJobs[task.id] = job
+    }
+
+    fun retryDownload(task: DownloadTask) {
+        removeDownloadTask(task.id)
+        startDownload(task.track, task.destination)
     }
 
     fun startDownloadAll(tracks: List<DownloadTrackItem>, customDest: DownloadDestination? = null) {
@@ -457,13 +492,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearCompletedDownloads() {
-        _downloadTasks.value = _downloadTasks.value.filter {
-            it.stage != DownloadStage.COMPLETED && it.stage != DownloadStage.ERROR
+        _downloadTasks.update { list ->
+            list.filter { it.stage != DownloadStage.COMPLETED && it.stage != DownloadStage.ERROR }
         }
     }
 
     fun removeDownloadTask(taskId: String) {
-        _downloadTasks.value = _downloadTasks.value.filter { it.id != taskId }
+        activeDownloadJobs.remove(taskId)?.cancel()
+        _downloadTasks.update { list -> list.filter { it.id != taskId } }
     }
 
     // Compartir canciones y listas (Bluetooth o QR)

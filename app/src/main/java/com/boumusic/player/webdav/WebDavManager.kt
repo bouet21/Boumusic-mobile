@@ -6,6 +6,7 @@ import com.boumusic.player.model.FtpItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -308,14 +309,37 @@ class WebDavManager(private val context: Context? = null) {
         onProgress: (Float) -> Unit = {}
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            var url = buildUrl(config, remoteDir)
-            if (!url.endsWith("/")) url = "$url/"
-            url = "$url${localFile.name}"
+            val scheme = if (config.port == 443 || config.isFtps) "https" else "http"
+            val cleanHost = config.host.removePrefix("http://").removePrefix("https://").trimEnd('/')
+            val urlBuilder = HttpUrl.Builder()
+                .scheme(scheme)
+                .host(cleanHost)
+                .port(if (config.port > 0) config.port else if (scheme == "https") 443 else 80)
 
-            val mediaType = "audio/mpeg".toMediaTypeOrNull()
+            val baseSegs = config.webDavPath.split("/").filter { it.isNotBlank() }
+            val dirSegs = remoteDir.split("/").filter { it.isNotBlank() }
+            val combinedDir = if (baseSegs.isNotEmpty() && dirSegs.size >= baseSegs.size &&
+                dirSegs.take(baseSegs.size).zip(baseSegs).all { (a, b) -> a.equals(b, ignoreCase = true) }
+            ) {
+                dirSegs
+            } else {
+                baseSegs + dirSegs
+            }
+            for (seg in combinedDir) {
+                urlBuilder.addPathSegment(seg)
+            }
+            urlBuilder.addPathSegment(localFile.name)
+
+            val mediaType = when (localFile.extension.lowercase()) {
+                "m4a", "mp4" -> "audio/mp4"
+                "flac" -> "audio/flac"
+                "ogg", "opus" -> "audio/ogg"
+                "wav" -> "audio/wav"
+                else -> "audio/mpeg"
+            }.toMediaTypeOrNull()
             val requestBody = localFile.asRequestBody(mediaType)
             val requestBuilder = Request.Builder()
-                .url(url)
+                .url(urlBuilder.build())
                 .put(requestBody)
 
             val user = config.username.trim()
@@ -323,15 +347,14 @@ class WebDavManager(private val context: Context? = null) {
                 requestBuilder.header("Authorization", Credentials.basic(user, config.password))
             }
 
-            val response = client.newCall(requestBuilder.build()).execute()
-            if (response.isSuccessful || response.code in 200..299) {
-                response.close()
-                onProgress(1.0f)
-                Result.success(Unit)
-            } else {
-                val err = "Error WebDAV HTTP ${response.code}: ${response.message}"
-                response.close()
-                Result.failure(Exception(err))
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                if (response.isSuccessful || response.code in 200..299) {
+                    onProgress(1.0f)
+                    Result.success(Unit)
+                } else {
+                    val err = "Error WebDAV HTTP ${response.code}: ${response.message}"
+                    Result.failure(Exception(err))
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()

@@ -14,8 +14,8 @@ android {
         applicationId = "com.boumusic.player"
         minSdk = 24
         targetSdk = 37
-        versionCode = 26
-        versionName = "2.3.0"
+        versionCode = 27
+        versionName = "2.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

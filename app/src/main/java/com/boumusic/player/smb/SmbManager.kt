@@ -44,10 +44,14 @@ class SmbManager(private val context: Context? = null) {
     }
 
     private fun extractSubPath(config: FtpConfig, remotePath: String): String {
-        var path = remotePath.trim()
-        val share = config.cleanSmbShare
-        if (share.isNotBlank() && path.startsWith("/$share")) {
-            path = path.removePrefix("/$share")
+        var path = remotePath.trim().replace('\\', '/').trim('/')
+        val share = config.cleanSmbShare.trim('/')
+        if (share.isNotBlank()) {
+            if (path.equals(share, ignoreCase = true)) {
+                path = ""
+            } else if (path.startsWith("$share/", ignoreCase = true)) {
+                path = path.substring(share.length + 1)
+            }
         }
         return path.trim('/').replace('/', '\\')
     }
@@ -241,6 +245,7 @@ class SmbManager(private val context: Context? = null) {
         var connection: Connection? = null
         var session: Session? = null
         var share: DiskShare? = null
+        var smbFile: com.hierynomus.smbj.share.File? = null
         try {
             val port = if (config.port > 0) config.port else 445
             connection = client.connect(config.host, port)
@@ -261,7 +266,7 @@ class SmbManager(private val context: Context? = null) {
             }
 
             val remoteFilePath = if (subDirPath.isBlank()) localFile.name else "$subDirPath\\${localFile.name}"
-            val smbFile = share.openFile(
+            smbFile = share.openFile(
                 remoteFilePath,
                 EnumSet.of(AccessMask.GENERIC_WRITE),
                 EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
@@ -288,12 +293,12 @@ class SmbManager(private val context: Context? = null) {
                     }
                 }
             }
-            smbFile.close()
             Result.success(Unit)
         } catch (e: Exception) {
             e.printStackTrace()
             Result.failure(e)
         } finally {
+            try { smbFile?.close() } catch (_: Exception) {}
             try { share?.close() } catch (_: Exception) {}
             try { session?.close() } catch (_: Exception) {}
             try { connection?.close() } catch (_: Exception) {}

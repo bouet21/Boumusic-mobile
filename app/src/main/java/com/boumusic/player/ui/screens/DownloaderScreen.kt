@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -175,7 +176,7 @@ fun DownloaderScreen(
                     onValueChange = { viewModel.setDownloaderQuery(it) },
                     placeholder = {
                         Text(
-                            "Pega enlace de Spotify o escribe artista / canción...",
+                            "Pega enlace de Spotify/YouTube o escribe artista / canción...",
                             color = TextSecondary.copy(alpha = 0.6f),
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -425,6 +426,7 @@ fun DownloaderScreen(
                 items(tasks, key = { it.id }) { task ->
                     AndroidDownloadTaskCard(
                         task = task,
+                        onRetry = { viewModel.retryDownload(task) },
                         onCancel = { viewModel.removeDownloadTask(task.id) }
                     )
                 }
@@ -446,7 +448,7 @@ fun DownloaderScreen(
                     )
                 }
 
-                items(resolvedTracks, key = { it.id }) { track ->
+                itemsIndexed(resolvedTracks, key = { idx, track -> "${track.id}_$idx" }) { _, track ->
                     val trackTask = tasks.firstOrNull { it.track.id == track.id }
                     AndroidResolvedTrackCard(
                         track = track,
@@ -456,7 +458,10 @@ fun DownloaderScreen(
                 }
 
                 item {
-                    val isDirectUrl = query.contains("spotify.com") || query.startsWith("spotify:")
+                    val isDirectUrl = query.contains("spotify.com", ignoreCase = true) ||
+                        query.startsWith("spotify:", ignoreCase = true) ||
+                        query.contains("youtube.com", ignoreCase = true) ||
+                        query.contains("youtu.be", ignoreCase = true)
                     if (!isDirectUrl) {
                         Box(
                             modifier = Modifier
@@ -705,6 +710,7 @@ private fun AndroidResolvedTrackCard(
 @Composable
 private fun AndroidDownloadTaskCard(
     task: DownloadTask,
+    onRetry: () -> Unit,
     onCancel: () -> Unit
 ) {
     val isError = task.stage == DownloadStage.ERROR
@@ -765,12 +771,17 @@ private fun AndroidDownloadTaskCard(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val displayMsg = if (isError) {
+                        task.error?.takeIf { it.isNotBlank() } ?: task.statusMessage.ifBlank { "Error en la descarga" }
+                    } else {
+                        task.statusMessage.ifBlank { task.stage.label }
+                    }
                     Text(
-                        text = task.statusMessage.ifBlank { task.stage.label },
+                        text = displayMsg,
                         color = if (isError) Color(0xFFFF8A80) else if (isCompleted) Color(0xFF81C784) else NeonCyan,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -786,8 +797,14 @@ private fun AndroidDownloadTaskCard(
                 }
             }
 
-            IconButton(onClick = onCancel, modifier = Modifier.size(24.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Eliminar", tint = TextSecondary, modifier = Modifier.size(14.dp))
+            if (isError) {
+                IconButton(onClick = onRetry, modifier = Modifier.size(26.dp)) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Reintentar", tint = NeonCyan, modifier = Modifier.size(15.dp))
+                }
+            }
+
+            IconButton(onClick = onCancel, modifier = Modifier.size(26.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "Cancelar o eliminar", tint = TextSecondary, modifier = Modifier.size(14.dp))
             }
         }
 
