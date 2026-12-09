@@ -1,10 +1,10 @@
 # 🎵 Boumusic — Reproductor de Música Nativo para Android
 
-[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-old?color=00F5D4&label=Versi%C3%B3n%20v2.3.1)](https://github.com/bouet21/Boumusic-old/releases/latest)
+[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-mobile?color=00F5D4&label=Versi%C3%B3n%20v2.3.2)](https://github.com/bouet21/Boumusic-mobile/releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%20%E2%80%93%2017%20(API%2024%E2%80%9337)-7B2CBF)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-blue)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-brightgreen)](https://developer.android.com/jetpack/compose)
-[![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-blueviolet)](https://github.com/bouet21/Boumusic-old/actions)
+[![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-blueviolet)](https://github.com/bouet21/Boumusic-mobile/actions)
 [![No Ads](https://img.shields.io/badge/Publicidad-0%25%20(Sin%20Anuncios)-success)](#)
 
 **Boumusic** es un reproductor de música nativo para Android (**compatible desde Android 7.0 hasta Android 17 / API 24–37**) diseñado desde cero para disfrutar de tu música local y remota con la máxima fidelidad, interfaz futurista personalizable con temas oscuros neón, cero anuncios y herramientas de nivel profesional: **soporte para servidores Subsonic / Navidrome / Jellyfin**, **personalización completa de interfaz**, **descargador integrado con guardado nativo MediaStore (Scoped Storage) y subida directa a SMB, FTP y WebDAV**, **borrado de canciones locales y remotas**, **crossfade configurable y normalización de volumen**, **filtros de biblioteca con lista negra de carpetas**, **historial y estadísticas tipo Wrapped**, y **sincronización automática en red local con Boumusic Desktop**.
@@ -13,18 +13,26 @@
 
 ---
 
-## 📲 Descarga Directa (v2.3.1)
+## 📲 Descarga Directa (v2.3.2)
 
 Descarga la versión más reciente en formato APK firmada y verificada, lista para instalar en móviles con **Android 7 a 17** (incluyendo Samsung Galaxy Note 10+, Android 10–16 y Android 17):
 
-👉 **[Descargar Boumusic v2.3.1 (APK)](https://github.com/bouet21/Boumusic-old/releases/download/v2.3.1/Boumusic.apk)**  
-*(o consulta todas las versiones en la sección de [Releases de GitHub](https://github.com/bouet21/Boumusic-old/releases))*
+👉 **[Descargar Boumusic v2.3.2 (APK)](https://github.com/bouet21/Boumusic-mobile/releases/download/v2.3.2/Boumusic.apk)**  
+*(o consulta todas las versiones en la sección de [Releases de GitHub](https://github.com/bouet21/Boumusic-mobile/releases))*
 
 ### 🔒 Verificación de Integridad (SHA-256)
 
 ```text
-df83987fd86f90247d6a8d2c2521460b98f4173c63b32d6da6fa6b61f0630f06  Boumusic.apk
+94ec44298e60c42f8c67593ba9d0e38140f677378fbc1b2865f59324f5821d60  Boumusic.apk
 ```
+
+---
+
+## 🆕 Novedades de la v2.3.2: Conexión FTP/FTPS y Permiso de Red Local (Android 17)
+
+* 🔐 **Permiso `ACCESS_LOCAL_NETWORK` (Android 17 / API 37+)**: declarado en el manifest y solicitado automáticamente en tiempo de ejecución al iniciar o al conectar a servidores en red local (FTP, SMB, WebDAV).
+* 📡 **Motor FTP/FTPS reforzado**: saneamiento de host/puerto y espacios (`ftp://ip:puerto`), soporte para certificados FTPS autofirmados en red local, codificación UTF-8, `setPassiveNatWorkaroundStrategy` y fallback automático de modo pasivo a activo y `listNames()`.
+* 💬 **Diagnóstico claro en Servidores**: banner de error visible en la lista de servidores guardados y cierre automático del diálogo de añadir servidor al conectar.
 
 ---
 
