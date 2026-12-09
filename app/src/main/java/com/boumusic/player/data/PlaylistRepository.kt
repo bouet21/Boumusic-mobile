@@ -175,6 +175,26 @@ class PlaylistRepository(private val context: Context) {
         }
     }
 
+    suspend fun removeSongFromAllPlaylists(songId: Long) {
+        val current = getPlaylists()
+        var modified = false
+        val updated = current.map { playlist ->
+            val hasId = playlist.songIds.contains(songId) || playlist.ftpSongs.any { it.id == songId }
+            if (hasId) {
+                modified = true
+                playlist.copy(
+                    songIds = playlist.songIds.filter { it != songId },
+                    ftpSongs = playlist.ftpSongs.filter { it.id != songId }
+                )
+            } else {
+                playlist
+            }
+        }
+        if (modified) {
+            savePlaylists(updated)
+        }
+    }
+
     // Exportar lista de reproducción a formato estándar .M3U
     suspend fun exportToM3u(playlist: Playlist, allSongs: List<Song>): File = withContext(Dispatchers.IO) {
         val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)

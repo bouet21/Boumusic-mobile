@@ -6,6 +6,9 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <!-- Permisos para reproducción en segundo plano y notificaciones -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

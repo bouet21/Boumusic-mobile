@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
@@ -59,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +101,7 @@ fun NowPlayingScreen(
     onCycleRepeat: () -> Unit,
     onSetSleepTimer: (Int) -> Unit = {},
     onShareClick: (Song) -> Unit = {},
+    onDeleteClick: ((Song) -> Unit)? = null,
     onOpenEqualizer: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
     onSkipToNextFolder: (() -> Unit)? = null,
@@ -140,7 +144,7 @@ fun NowPlayingScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         timerOptions.forEach { minutes ->
                             Button(
@@ -153,12 +157,15 @@ fun NowPlayingScreen(
                                     contentColor = if (sleepTimerMinutesLeft == minutes) DarkBackground else TextPrimary
                                 ),
                                 shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Text(
                                     text = "${minutes}m",
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -215,14 +222,20 @@ fun NowPlayingScreen(
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
                 Text(
                     text = "REPRODUCIENDO",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 2.sp,
+                        letterSpacing = 1.5.sp,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 if (sleepTimerMinutesLeft != null) {
@@ -237,7 +250,9 @@ fun NowPlayingScreen(
                             text = "⏱ ${sleepTimerMinutesLeft}m",
                             color = NeonCyan,
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -293,6 +308,16 @@ fun NowPlayingScreen(
                             onShareClick(song)
                         }
                     )
+                    if (onDeleteClick != null) {
+                        DropdownMenuItem(
+                            text = { Text("Borrar canción", color = Color(0xFFFF5252), fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF5252)) },
+                            onClick = {
+                                showOptionsMenu = false
+                                onDeleteClick(song)
+                            }
+                        )
+                    }
                     if (song.isFtp) {
                         DropdownMenuItem(
                             text = { Text("Saltar a siguiente carpeta", color = TextPrimary) },

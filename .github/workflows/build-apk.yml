@@ -1,5 +1,8 @@
 name: Build & Release Android APK
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [ "main" ]
@@ -37,12 +40,19 @@ jobs:
       - name: Prepare APK binaries
         run: |
           mkdir -p release-artifacts
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk release-artifacts/Boumusic.apk
+          elif [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk release-artifacts/Boumusic.apk
+          fi
           if [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
             cp app/build/outputs/apk/release/app-release-unsigned.apk release-artifacts/Boumusic-release-unsigned.apk
           fi
           if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
-            cp app/build/outputs/apk/debug/app-debug.apk release-artifacts/Boumusic.apk
             cp app/build/outputs/apk/debug/app-debug.apk release-artifacts/Boumusic-debug.apk
+          fi
+          if [ -f release-artifacts/Boumusic.apk ]; then
+            (cd release-artifacts && sha256sum Boumusic.apk > SHA256SUMS.txt)
           fi
 
       - name: Upload APK Artifacts
@@ -58,6 +68,7 @@ jobs:
           files: |
             release-artifacts/Boumusic.apk
             release-artifacts/Boumusic-debug.apk
+            release-artifacts/SHA256SUMS.txt
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

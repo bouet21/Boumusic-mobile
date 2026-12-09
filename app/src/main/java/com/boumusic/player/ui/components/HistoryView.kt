@@ -2,6 +2,7 @@ package com.boumusic.player.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.boumusic.player.model.Song
@@ -135,8 +138,21 @@ fun HistoryView(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("✨ Resumen Trimestral", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Minutos, canciones top y artistas del trimestre", color = TextSecondary, fontSize = 11.sp)
+                    Text(
+                        "✨ Resumen Trimestral",
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "Minutos, canciones top y artistas",
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -147,7 +163,7 @@ fun HistoryView(
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text("Ver 📊", color = DarkBackground, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Ver 📊", color = DarkBackground, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -160,7 +176,12 @@ fun HistoryView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 val chipColors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = NeonCyan,
                     selectedLabelColor = DarkBackground,
@@ -171,14 +192,14 @@ fun HistoryView(
                 FilterChip(
                     selected = !showTopSongsTab,
                     onClick = { showTopSongsTab = false },
-                    label = { Text("Recientes (${historySongs.size})", fontSize = 12.sp) },
+                    label = { Text("Recientes (${historySongs.size})", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = chipColors
                 )
 
                 FilterChip(
                     selected = showTopSongsTab,
                     onClick = { showTopSongsTab = true },
-                    label = { Text("Más escuchadas", fontSize = 12.sp) },
+                    label = { Text("Más escuchadas", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     colors = chipColors
                 )
             }

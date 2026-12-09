@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.boumusic.player.ui.theme.DarkBackground
@@ -108,9 +110,12 @@ fun TransferScreen(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Red Local y Transferencia PC",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = TextPrimary
+                text = "Red Local y Transferencia",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
         }
 
@@ -122,39 +127,47 @@ fun TransferScreen(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(DarkSurfaceVariant.copy(alpha = 0.5f))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 Icon(Icons.Default.Wifi, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text("Este móvil", color = TextSecondary, fontSize = 11.sp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Este móvil", color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        text = "IP: ${viewModel.localSyncIp ?: "Detectando..."} • Puerto: ${viewModel.localSyncPort}",
+                        text = "${viewModel.localSyncIp ?: "Detectando..."}:${viewModel.localSyncPort}",
                         color = TextPrimary,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(8.dp))
 
             Button(
                 onClick = { viewModel.scanSyncSubnet() },
                 enabled = !isScanning,
                 colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
                 shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier.height(34.dp)
             ) {
                 if (isScanning) {
                     CircularProgressIndicator(color = DarkBackground, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Buscando...", color = DarkBackground, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Buscando...", color = DarkBackground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 } else {
                     Icon(Icons.Default.Search, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Escanear red", color = DarkBackground, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Escanear", color = DarkBackground, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -248,9 +261,17 @@ fun TransferScreen(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(dev.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            Text(
+                                                text = dev.name,
+                                                color = TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Box(
                                                 modifier = Modifier
@@ -262,11 +283,13 @@ fun TransferScreen(
                                                     text = if (isAutoSync) "Auto-Sync" else dev.type,
                                                     color = if (isAutoSync) NeonCyan else TextSecondary,
                                                     fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
-                                        Text("${dev.ip}:${dev.port}", color = TextSecondary, fontSize = 11.sp)
+                                        Text("${dev.ip}:${dev.port}", color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
 
@@ -292,11 +315,12 @@ fun TransferScreen(
                                 onClick = { viewModel.syncWithDevice(dev) },
                                 colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
                                 shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier.fillMaxWidth().height(36.dp)
                             ) {
                                 Icon(Icons.Default.Sync, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Sincronizar ahora con este dispositivo", color = NeonCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Sincronizar ahora", color = NeonCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -396,7 +420,10 @@ fun TransferScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
@@ -412,19 +439,25 @@ fun TransferScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Servidor Web Local",
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                                color = TextPrimary
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = if (isRunning) "En línea y esperando archivos" else "Desactivado",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                color = if (isRunning) NeonCyan else TextSecondary
+                                color = if (isRunning) NeonCyan else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     Switch(
                         checked = isRunning,
@@ -465,9 +498,12 @@ fun TransferScreen(
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
+                                fontSize = 13.sp
                             ),
-                            color = NeonCyan
+                            color = NeonCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
 
                         IconButton(

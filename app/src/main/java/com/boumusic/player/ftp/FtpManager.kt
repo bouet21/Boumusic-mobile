@@ -593,4 +593,55 @@ class FtpManager(private val context: Context? = null) {
             } catch (_: Exception) {}
         }
     }
+
+    suspend fun deleteSong(
+        remotePath: String,
+        configOverride: FtpConfig? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val config = configOverride ?: activeConfig
+            ?: return@withContext Result.failure(Exception("No hay servidor conectado"))
+
+        if (config.isSmb) {
+            return@withContext smbManager.deleteFile(config, remotePath)
+        }
+        if (config.isWebDav) {
+            return@withContext webDavManager.deleteFile(config, remotePath)
+        }
+        if (config.isSubsonic) {
+            return@withContext Result.failure(Exception("Los servidores Subsonic/Navidrome no permiten borrar archivos"))
+        }
+
+        var client: FTPClient? = null
+        try {
+            client = createFtpClient(config)
+            client.connectTimeout = 10000
+            client.defaultTimeout = 15000
+            client.connect(config.host, config.port)
+
+            val loginOk = client.login(config.username.ifBlank { "anonymous" }, config.password)
+            if (!loginOk) {
+                return@withContext Result.failure(Exception("Fallo de autenticación FTP: ${client.replyString?.trim()}"))
+            }
+
+            configurePostLogin(client)
+            client.enterLocalPassiveMode()
+
+            val deleted = client.deleteFile(remotePath)
+            if (deleted) {
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception("El servidor FTP no permitió borrar el archivo (${client.replyString?.trim() ?: "sin permiso"})"))
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(e)
+        } finally {
+            try {
+                if (client != null && client.isConnected) {
+                    client.logout()
+                    client.disconnect()
+                }
+            } catch (_: Exception) {}
+        }
+    }
 }

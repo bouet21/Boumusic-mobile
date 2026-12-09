@@ -1,13 +1,26 @@
 package com.boumusic.player.data
 
+import android.app.RecoverableSecurityException
 import android.content.ContentUris
 import android.content.Context
+import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import com.boumusic.player.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+
+sealed class DeleteSongResult {
+    object Deleted : DeleteSongResult()
+    data class RequiresUserConsent(
+        val intentSender: IntentSender,
+        val song: Song,
+        val retryAfterGrant: Boolean
+    ) : DeleteSongResult()
+    data class Failed(val reason: String) : DeleteSongResult()
+}
 
 class MusicRepository(private val context: Context) {
 
@@ -163,5 +176,116 @@ class MusicRepository(private val context: Context) {
         }
 
         songList
+    }
+
+    suspend fun deleteLocalSong(song: Song): DeleteSongResult = withContext(Dispatchers.IO) {
+        try {
+            val rowsDeleted = context.contentResolver.delete(song.contentUri, null, null)
+            if (rowsDeleted > 0) {
+                if (song.dataPath.isNotBlank()) {
+                    runCatching {
+                        val file = File(song.dataPath)
+                        if (file.exists()) file.delete()
+                    }
+                }
+                return@withContext DeleteSongResult.Deleted
+            }
+
+            // En Android 11+ (API 30+), si el archivo pertenece a otra app, delete() puede devolver 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mediaStoreUriExists(song.contentUri)) {
+                val pendingIntent = MediaStore.createDeleteRequest(
+                    context.contentResolver,
+                    listOf(song.contentUri)
+                )
+                return@withContext DeleteSongResult.RequiresUserConsent(
+                    intentSender = pendingIntent.intentSender,
+                    song = song,
+                    retryAfterGrant = false
+                )
+            }
+
+            // Intento directo por ruta de archivo (Android 7-10 o archivos fuera de MediaStore)
+            if (song.dataPath.isNotBlank()) {
+                val file = File(song.dataPath)
+                if (!file.exists() || file.delete()) {
+                    return@withContext DeleteSongResult.Deleted
+                }
+                return@withContext DeleteSongResult.Failed("No se tienen permisos para borrar este archivo")
+            }
+
+            DeleteSongResult.Deleted
+        } catch (se: SecurityException) {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                    try {
+                        val pendingIntent = MediaStore.createDeleteRequest(
+                            context.contentResolver,
+                            listOf(song.contentUri)
+                        )
+                        DeleteSongResult.RequiresUserConsent(
+                            intentSender = pendingIntent.intentSender,
+                            song = song,
+                            retryAfterGrant = false
+                        )
+                    } catch (e: Exception) {
+                        DeleteSongResult.Failed(e.localizedMessage ?: "No se pudo solicitar permiso de borrado")
+                    }
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && se is RecoverableSecurityException -> {
+                    DeleteSongResult.RequiresUserConsent(
+                        intentSender = se.userAction.actionIntent.intentSender,
+                        song = song,
+                        retryAfterGrant = true
+                    )
+                }
+                else -> {
+                    if (song.dataPath.isNotBlank()) {
+                        val file = File(song.dataPath)
+                        if (file.exists() && file.delete()) {
+                            return@withContext DeleteSongResult.Deleted
+                        }
+                    }
+                    DeleteSongResult.Failed(se.localizedMessage ?: "Permiso denegado para borrar el archivo")
+                }
+            }
+        } catch (e: Exception) {
+            DeleteSongResult.Failed(e.localizedMessage ?: "Error al borrar el archivo")
+        }
+    }
+
+    suspend fun finalizeLocalSongDeletionAfterGrant(song: Song): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val rowsDeleted = context.contentResolver.delete(song.contentUri, null, null)
+            if (rowsDeleted > 0) {
+                if (song.dataPath.isNotBlank()) {
+                    runCatching {
+                        val file = File(song.dataPath)
+                        if (file.exists()) file.delete()
+                    }
+                }
+                true
+            } else if (song.dataPath.isNotBlank()) {
+                val file = File(song.dataPath)
+                !file.exists() || file.delete()
+            } else {
+                !mediaStoreUriExists(song.contentUri)
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun mediaStoreUriExists(uri: Uri): Boolean {
+        return try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.Audio.Media._ID),
+                null,
+                null,
+                null
+            )?.use { it.count > 0 } ?: false
+        } catch (_: Exception) {
+            false
+        }
     }
 }

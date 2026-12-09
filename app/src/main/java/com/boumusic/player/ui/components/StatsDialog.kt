@@ -2,6 +2,7 @@ package com.boumusic.player.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -113,17 +115,21 @@ fun StatsDialog(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Estadísticas Trimestrales",
+                            text = "Estadísticas",
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 20.sp
                             ),
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Tu resumen musical de Boumusic",
                             style = MaterialTheme.typography.bodySmall,
-                            color = NeonCyan
+                            color = NeonCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -145,9 +151,11 @@ fun StatsDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Selector de Períodos
+                // Selector de Períodos (scroll horizontal para caber en cualquier móvil)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val chipColors = FilterChipDefaults.filterChipColors(
@@ -160,25 +168,25 @@ fun StatsDialog(
                     FilterChip(
                         selected = selectedPeriod == StatsPeriodType.LAST_3_MONTHS,
                         onClick = { selectedPeriod = StatsPeriodType.LAST_3_MONTHS },
-                        label = { Text("3 Meses", fontSize = 12.sp) },
+                        label = { Text("3 Meses", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                         colors = chipColors
                     )
                     FilterChip(
                         selected = selectedPeriod == StatsPeriodType.CURRENT_QUARTER,
                         onClick = { selectedPeriod = StatsPeriodType.CURRENT_QUARTER },
-                        label = { Text("Trimestre Actual", fontSize = 12.sp) },
+                        label = { Text("Trimestre actual", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                         colors = chipColors
                     )
                     FilterChip(
                         selected = selectedPeriod == StatsPeriodType.PREVIOUS_QUARTER,
                         onClick = { selectedPeriod = StatsPeriodType.PREVIOUS_QUARTER },
-                        label = { Text("Trimestre Anterior", fontSize = 12.sp) },
+                        label = { Text("Anterior", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                         colors = chipColors
                     )
                     FilterChip(
                         selected = selectedPeriod == StatsPeriodType.ALL_TIME,
                         onClick = { selectedPeriod = StatsPeriodType.ALL_TIME },
-                        label = { Text("Total", fontSize = 12.sp) },
+                        label = { Text("Total", fontSize = 12.sp, maxLines = 1, softWrap = false) },
                         colors = chipColors
                     )
                 }
@@ -262,11 +270,15 @@ fun StatsDialog(
                                             fontWeight = FontWeight.ExtraBold
                                         )
                                         Text(
-                                            text = "Tiempo total escuchado",
+                                            text = "Tiempo escuchado",
                                             color = TextSecondary,
-                                            fontSize = 12.sp
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+
+                                    Spacer(modifier = Modifier.width(8.dp))
 
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(
@@ -278,7 +290,9 @@ fun StatsDialog(
                                         Text(
                                             text = "Reproducciones",
                                             color = TextSecondary,
-                                            fontSize = 12.sp
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -394,10 +408,12 @@ fun StatsDialog(
                                         )
                                         val minutes = stats.topArtists.firstOrNull()?.second ?: 0L
                                         Text(
-                                            "$minutes min escuchados",
+                                            "$minutes min",
                                             color = NeonCyan,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -429,7 +445,9 @@ fun StatsDialog(
                                             "$plays temas",
                                             color = ElectricPurple,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }

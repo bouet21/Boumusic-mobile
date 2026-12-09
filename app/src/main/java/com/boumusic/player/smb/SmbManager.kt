@@ -299,4 +299,42 @@ class SmbManager(private val context: Context? = null) {
             try { connection?.close() } catch (_: Exception) {}
         }
     }
+
+    suspend fun deleteFile(
+        config: FtpConfig,
+        remotePath: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val client = getClient()
+        var connection: Connection? = null
+        var session: Session? = null
+        var share: DiskShare? = null
+        try {
+            val port = if (config.port > 0) config.port else 445
+            connection = client.connect(config.host, port)
+            session = connection.authenticate(getAuthContext(config))
+            val shareName = config.cleanSmbShare
+            if (shareName.isBlank()) {
+                return@withContext Result.failure(Exception("Recurso SMB no configurado"))
+            }
+            share = session.connectShare(shareName) as? DiskShare
+                ?: return@withContext Result.failure(Exception("No se pudo acceder a la carpeta compartida SMB"))
+
+            val subPath = extractSubPath(config, remotePath)
+            if (subPath.isBlank()) {
+                return@withContext Result.failure(Exception("Ruta de archivo SMB inválida"))
+            }
+            if (!share.fileExists(subPath)) {
+                return@withContext Result.failure(Exception("El archivo ya no existe en el servidor SMB"))
+            }
+            share.rm(subPath)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(Exception("Error al borrar en SMB: ${e.localizedMessage ?: "Sin permisos"}"))
+        } finally {
+            try { share?.close() } catch (_: Exception) {}
+            try { session?.close() } catch (_: Exception) {}
+            try { connection?.close() } catch (_: Exception) {}
+        }
+    }
 }

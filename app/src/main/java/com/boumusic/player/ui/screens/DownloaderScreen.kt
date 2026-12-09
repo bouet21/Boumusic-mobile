@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -132,20 +133,24 @@ fun DownloaderScreen(
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Descargas SpotDL",
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 20.sp
                     ),
-                    color = TextPrimary
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Descarga y guarda en tu Teléfono, SMB o FTP",
+                    text = "Guarda en tu teléfono, SMB o FTP",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
-                    fontSize = 11.sp
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -258,9 +263,10 @@ fun DownloaderScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box {
+                Box(modifier = Modifier.weight(1f)) {
                     Row(
                         modifier = Modifier
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(DarkBackground)
                             .border(1.dp, NeonCyan.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
@@ -274,7 +280,8 @@ fun DownloaderScreen(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
@@ -293,13 +300,17 @@ fun DownloaderScreen(
                                             text = dest.label,
                                             color = if (dest == selectedDest) NeonCyan else TextPrimary,
                                             fontWeight = if (dest == selectedDest) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 12.sp
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         if (dest.type != DestinationType.LOCAL && dest.serverConfig != null) {
                                             Text(
                                                 text = "${dest.serverConfig.host}:${dest.serverConfig.port}",
                                                 color = TextSecondary.copy(alpha = 0.7f),
-                                                fontSize = 10.sp
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -314,6 +325,7 @@ fun DownloaderScreen(
                 }
 
                 if (resolvedTracks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = { viewModel.startDownloadAll(resolvedTracks) },
                         colors = ButtonDefaults.buttonColors(
@@ -326,7 +338,13 @@ fun DownloaderScreen(
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "Descargar todas (${resolvedTracks.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Todas (${resolvedTracks.size})",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -475,7 +493,10 @@ fun DownloaderScreen(
                             .height(240.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .size(54.dp)
@@ -490,13 +511,15 @@ fun DownloaderScreen(
                                 text = "Busca una canción o pega un enlace de Spotify",
                                 color = TextPrimary,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "Guarda directamente en el teléfono o tus servidores SMB / FTP",
                                 color = TextSecondary,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -746,7 +769,10 @@ private fun AndroidDownloadTaskCard(
                         text = task.statusMessage.ifBlank { task.stage.label },
                         color = if (isError) Color(0xFFFF8A80) else if (isCompleted) Color(0xFF81C784) else NeonCyan,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -754,7 +780,8 @@ private fun AndroidDownloadTaskCard(
                         color = TextSecondary.copy(alpha = 0.7f),
                         fontSize = 9.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
             }

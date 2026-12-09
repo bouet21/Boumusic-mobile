@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,6 +121,52 @@ fun FtpScreen(
     val ftpScanProgressCount by viewModel.ftpScanProgressCount.collectAsState()
 
     var showAddServerDialog by remember { mutableStateOf(false) }
+    var itemPendingDelete by remember { mutableStateOf<FtpItem?>(null) }
+
+    if (itemPendingDelete != null) {
+        val targetItem = itemPendingDelete!!
+        AlertDialog(
+            onDismissRequest = { itemPendingDelete = null },
+            containerColor = DarkSurface,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text("Borrar canción", color = TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = targetItem.name,
+                        color = NeonCyan,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "¿Seguro que quieres eliminar este archivo permanentemente del servidor remoto?",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteFtpItem(targetItem)
+                        itemPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252))
+                ) {
+                    Text("Borrar", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { itemPendingDelete = null }) {
+                    Text("Cancelar", color = TextSecondary)
+                }
+            }
+        )
+    }
 
     if (isFtpScanningAcrossFolders) {
         AlertDialog(
@@ -175,7 +222,10 @@ fun FtpScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -186,19 +236,25 @@ fun FtpScreen(
                         Icon(Icons.Default.Dns, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(20.dp))
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Servidores Remotos",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary
+                            text = "Servidores",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp),
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Reproduce música de tu PC o NAS",
+                            text = "Música de tu PC o NAS",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Button(
                     onClick = { showAddServerDialog = true },
@@ -208,7 +264,7 @@ fun FtpScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, tint = DarkSurface, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Añadir", color = DarkSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Añadir", color = DarkSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
 
@@ -317,10 +373,14 @@ fun FtpScreen(
                         Text(
                             text = "$protoLabel • ${currentConfig?.host}",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = NeonCyan
+                            color = NeonCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
@@ -337,7 +397,7 @@ fun FtpScreen(
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
                     ) {
-                        Text("Desconectar", color = MaterialTheme.colorScheme.error, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Salir", color = MaterialTheme.colorScheme.error, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -348,7 +408,15 @@ fun FtpScreen(
             OutlinedTextField(
                 value = ftpSearchQuery,
                 onValueChange = { viewModel.setFtpSearchQuery(it) },
-                placeholder = { Text("Buscar canción en el servidor...", color = TextSecondary, fontSize = 13.sp) },
+                placeholder = {
+                    Text(
+                        "Buscar en el servidor...",
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
                     Icon(Icons.Default.Search, contentDescription = "Buscar", tint = NeonCyan, modifier = Modifier.size(18.dp))
                 },
@@ -413,17 +481,33 @@ fun FtpScreen(
                         if (isFtpSearchingServer) {
                             CircularProgressIndicator(color = NeonCyan, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Buscando en todo el servidor...", color = NeonCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Buscando en el servidor...",
+                                color = NeonCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         } else {
-                            Text("Resultados: ${ftpSearchResults.size} canciones", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Resultados: ${ftpSearchResults.size}",
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
+                    Spacer(modifier = Modifier.width(8.dp))
+
                     TextButton(
                         onClick = { viewModel.setFtpDeepSearchActive(false) },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                     ) {
-                        Text("Volver a carpetas", color = NeonCyan, fontSize = 12.sp)
+                        Text("Carpetas", color = NeonCyan, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -447,7 +531,8 @@ fun FtpScreen(
                                         Toast.makeText(context, "Canción descargada en Music/Boumusic", Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                onGoToFolder = { viewModel.navigateToFtpItemFolder(item) }
+                                onGoToFolder = { viewModel.navigateToFtpItemFolder(item) },
+                                onDelete = { itemPendingDelete = item }
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                         }
@@ -470,7 +555,14 @@ fun FtpScreen(
                             if (ftpSearchQuery.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 TextButton(onClick = { viewModel.startFtpDeepSearch() }) {
-                                    Text("🔍 Buscar \"$ftpSearchQuery\" en todo el servidor", color = NeonCyan, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "🔍 Buscar \"$ftpSearchQuery\" en todo el servidor",
+                                        color = NeonCyan,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         }
@@ -490,7 +582,8 @@ fun FtpScreen(
                                 },
                                 onPlayFolder = { path, shuffle ->
                                     viewModel.playFtpAcrossFolders(path, shuffle)
-                                }
+                                },
+                                onDelete = { itemPendingDelete = item }
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                         }
@@ -559,16 +652,24 @@ private fun ServerCard(
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp),
                     color = TextPrimary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
+                val shortBadge = when {
+                    config.isSubsonic -> "Subsonic"
+                    config.isSmb -> "SMB"
+                    config.isWebDav -> "WebDAV"
+                    config.isFtps -> "FTPS"
+                    else -> "FTP"
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
                         .background(badgeColor.copy(alpha = 0.2f))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 ) {
-                    Text(config.protocolLabel, color = badgeColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(shortBadge, color = badgeColor, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
             }
 
@@ -603,7 +704,7 @@ private fun ServerCard(
             modifier = Modifier.height(34.dp),
             enabled = !isLoading
         ) {
-            Text("Conectar", color = DarkSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Conectar", color = DarkSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -714,7 +815,7 @@ private fun PlaybackActionsBar(
         ) {
             Icon(Icons.Default.PlayArrow, contentDescription = null, tint = DarkSurface, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Reproducir ($audioCount)", color = DarkSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Reproducir ($audioCount)", color = DarkSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 
         // 2. Botón Aleatorio
@@ -730,7 +831,7 @@ private fun PlaybackActionsBar(
         ) {
             Icon(Icons.Default.Shuffle, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Aleatorio", color = NeonCyan, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Text("Aleatorio", color = NeonCyan, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 
         // 3. Menú de opciones avanzadas (subcarpetas)
@@ -858,8 +959,8 @@ private fun AddServerDialog(
                     OutlinedTextField(
                         value = host,
                         onValueChange = { host = it },
-                        label = { Text("Dirección IP o Host", color = TextSecondary) },
-                        placeholder = { Text("Ej: 192.168.1.50", color = TextSecondary) },
+                        label = { Text("IP o Host", color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        placeholder = { Text("192.168.1.50", color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.weight(2f),
                         colors = ftpTextFieldColors()
@@ -868,7 +969,7 @@ private fun AddServerDialog(
                     OutlinedTextField(
                         value = port,
                         onValueChange = { port = it },
-                        label = { Text("Puerto", color = TextSecondary) },
+                        label = { Text("Puerto", color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                         colors = ftpTextFieldColors()
@@ -1001,7 +1102,8 @@ private fun FtpSearchResultRow(
     onPlay: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onDownload: () -> Unit,
-    onGoToFolder: () -> Unit
+    onGoToFolder: () -> Unit,
+    onDelete: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
@@ -1073,6 +1175,14 @@ private fun FtpSearchResultRow(
                         onGoToFolder()
                     }
                 )
+                DropdownMenuItem(
+                    text = { Text("Borrar canción", color = Color(0xFFFF5252), fontWeight = FontWeight.SemiBold) },
+                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF5252)) },
+                    onClick = {
+                        showMenu = false
+                        onDelete()
+                    }
+                )
             }
         }
     }
@@ -1085,7 +1195,8 @@ private fun FtpItemRow(
     onPlay: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onDownload: () -> Unit,
-    onPlayFolder: ((path: String, shuffle: Boolean) -> Unit)? = null
+    onPlayFolder: ((path: String, shuffle: Boolean) -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -1168,11 +1279,46 @@ private fun FtpItemRow(
                 }
             }
         } else {
-            IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Añadir a lista", tint = NeonCyan, modifier = Modifier.size(18.dp))
-            }
+            var showFileMenu by remember { mutableStateOf(false) }
             IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Default.Download, contentDescription = "Descargar", tint = TextPrimary, modifier = Modifier.size(18.dp))
+            }
+            Box {
+                IconButton(onClick = { showFileMenu = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Opciones", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                }
+                DropdownMenu(
+                    expanded = showFileMenu,
+                    onDismissRequest = { showFileMenu = false },
+                    modifier = Modifier.background(DarkSurface)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Añadir a lista", color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, tint = NeonCyan) },
+                        onClick = {
+                            showFileMenu = false
+                            onAddToPlaylist()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Descargar al móvil", color = TextPrimary) },
+                        leadingIcon = { Icon(Icons.Default.Download, contentDescription = null, tint = TextPrimary) },
+                        onClick = {
+                            showFileMenu = false
+                            onDownload()
+                        }
+                    )
+                    if (onDelete != null) {
+                        DropdownMenuItem(
+                            text = { Text("Borrar canción", color = Color(0xFFFF5252), fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF5252)) },
+                            onClick = {
+                                showFileMenu = false
+                                onDelete()
+                            }
+                        )
+                    }
+                }
             }
         }
     }

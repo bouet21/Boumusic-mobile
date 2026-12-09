@@ -52,4 +52,9 @@
     <string name="close">Cerrar</string>
     <string name="done">Listo</string>
     <string name="cancel">Cancelar</string>
+    <string name="delete_song">Borrar canción</string>
+    <string name="delete_song_confirm_title">Borrar canción</string>
+    <string name="delete_song_confirm_local">¿Seguro que quieres eliminar esta canción permanentemente del dispositivo?</string>
+    <string name="delete_song_confirm_remote">¿Seguro que quieres eliminar este archivo permanentemente del servidor remoto?</string>
+    <string name="delete">Borrar</string>
 </resources>

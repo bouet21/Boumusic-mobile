@@ -1,6 +1,10 @@
 package com.boumusic.player.ui.screens
 
+import android.app.Activity
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +42,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.MusicNote
@@ -68,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -142,8 +149,10 @@ fun MainScreen(
     val shareTarget by viewModel.shareTarget.collectAsState()
     val crossfadeSeconds by viewModel.crossfadeSeconds.collectAsState()
     val songSortOrder by viewModel.songSortOrder.collectAsState()
+    val pendingDeleteConsent by viewModel.pendingDeleteConsent.collectAsState()
 
     var songForOptionsMenu by remember { mutableStateOf<Song?>(null) }
+    var songPendingDelete by remember { mutableStateOf<Song?>(null) }
     var showCreatePlaylistInDialog by remember { mutableStateOf(false) }
     var newPlaylistNameInDialog by remember { mutableStateOf("") }
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -152,6 +161,25 @@ fun MainScreen(
     var showSortDialog by remember { mutableStateOf(false) }
 
     val showStatsDialog by viewModel.showStatsDialog.collectAsState()
+
+    // Launcher para confirmación del sistema Android (API 29/30+) al borrar archivos de MediaStore
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onDeleteConsentResult(result.resultCode == Activity.RESULT_OK)
+    }
+
+    LaunchedEffect(pendingDeleteConsent) {
+        pendingDeleteConsent?.let { consent ->
+            try {
+                deleteConsentLauncher.launch(
+                    IntentSenderRequest.Builder(consent.intentSender).build()
+                )
+            } catch (e: Exception) {
+                viewModel.onDeleteConsentResult(false)
+            }
+        }
+    }
 
     // Diálogos de Estadísticas, Ajustes, Ecualizador y Cola
     if (showStatsDialog) {
@@ -274,7 +302,7 @@ fun MainScreen(
         )
     }
 
-    // Menú de opciones de canción (Reproducir a continuación, Añadir a lista, Compartir vía QR)
+    // Menú de opciones de canción (Reproducir a continuación, Añadir a lista, Compartir, Excluir carpeta, Borrar)
     if (songForOptionsMenu != null) {
         val s = songForOptionsMenu!!
         AlertDialog(
@@ -285,7 +313,13 @@ fun MainScreen(
             },
             text = {
                 Column {
-                    Text("${s.artist} • ${s.album}", color = TextSecondary, fontSize = 13.sp)
+                    Text(
+                        text = "${s.artist} • ${s.album}",
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Row(
@@ -302,7 +336,14 @@ fun MainScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = NeonCyan)
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text("Reproducir a continuación", color = TextPrimary, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "Reproducir a continuación",
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Row(
@@ -318,7 +359,14 @@ fun MainScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, tint = NeonCyan)
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text("Añadir a lista de reproducción...", color = TextPrimary, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "Añadir a lista de reproducción",
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Row(
@@ -334,7 +382,14 @@ fun MainScreen(
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, tint = NeonCyan)
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text("Compartir canción (Bluetooth o QR)", color = TextPrimary, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "Compartir (Bluetooth o QR)",
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     if (!s.isFtp && s.dataPath.isNotBlank()) {
@@ -351,8 +406,38 @@ fun MainScreen(
                         ) {
                             Icon(Icons.Default.FolderOff, contentDescription = null, tint = TextSecondary)
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text("Excluir esta carpeta de la biblioteca", color = TextSecondary, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "Excluir carpeta de la biblioteca",
+                                color = TextSecondary,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                songForOptionsMenu = null
+                                songPendingDelete = s
+                            }
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF5252))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = stringResource(R.string.delete_song),
+                            color = Color(0xFFFF5252),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             },
@@ -360,6 +445,66 @@ fun MainScreen(
             dismissButton = {
                 TextButton(onClick = { songForOptionsMenu = null }) {
                     Text("Cerrar", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    // Diálogo de confirmación para borrar canción permanentemente
+    if (songPendingDelete != null) {
+        val targetDelete = songPendingDelete!!
+        AlertDialog(
+            onDismissRequest = { songPendingDelete = null },
+            containerColor = DarkSurface,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = stringResource(R.string.delete_song_confirm_title),
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = targetDelete.title,
+                        color = NeonCyan,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (targetDelete.isFtp) {
+                            stringResource(R.string.delete_song_confirm_remote)
+                        } else {
+                            stringResource(R.string.delete_song_confirm_local)
+                        },
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteSong(targetDelete)
+                        songPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252))
+                ) {
+                    Text(
+                        text = stringResource(R.string.delete),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { songPendingDelete = null }) {
+                    Text(stringResource(R.string.cancel), color = TextSecondary)
                 }
             }
         )
@@ -376,7 +521,13 @@ fun MainScreen(
             },
             text = {
                 Column {
-                    Text("Canción: ${targetSong.title}", style = MaterialTheme.typography.bodyMedium, color = NeonCyan)
+                    Text(
+                        text = "Canción: ${targetSong.title}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NeonCyan,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Spacer(modifier = Modifier.height(14.dp))
 
                     if (showCreatePlaylistInDialog) {
@@ -433,10 +584,13 @@ fun MainScreen(
                                             text = playlist.name,
                                             color = if (alreadyIn) NeonCyan else TextPrimary,
                                             fontWeight = if (alreadyIn) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (alreadyIn) {
-                                            Text("✓ Incluida", color = NeonCyan, fontSize = 12.sp)
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("✓ Incluida", color = NeonCyan, fontSize = 11.sp, maxLines = 1, softWrap = false)
                                         }
                                     }
                                 }
@@ -492,28 +646,28 @@ fun MainScreen(
                             selected = currentTab == 0,
                             onClick = { viewModel.setCurrentTab(0) },
                             icon = { Icon(Icons.Default.MusicNote, contentDescription = "Canciones") },
-                            label = { Text("Canciones") },
+                            label = { Text("Canciones", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             colors = navBarColors()
                         )
                         NavigationBarItem(
                             selected = currentTab == 1,
                             onClick = { viewModel.setCurrentTab(1) },
                             icon = { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = "Listas") },
-                            label = { Text("Listas") },
+                            label = { Text("Listas", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             colors = navBarColors()
                         )
                         NavigationBarItem(
                             selected = currentTab == 2,
                             onClick = { viewModel.setCurrentTab(2) },
                             icon = { Icon(Icons.Default.Storage, contentDescription = "Servidores") },
-                            label = { Text("Servidores") },
+                            label = { Text("Servidores", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             colors = navBarColors()
                         )
                         NavigationBarItem(
                             selected = currentTab == 3,
                             onClick = { viewModel.setCurrentTab(3) },
                             icon = { Icon(Icons.Default.CloudDownload, contentDescription = "Descargas") },
-                            label = { Text("Descargas") },
+                            label = { Text("Descargas", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             colors = navBarColors()
                         )
                     }
@@ -555,30 +709,43 @@ fun MainScreen(
 
                             Spacer(modifier = Modifier.width(10.dp))
 
-                            Text(
-                                text = "Boumusic",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 24.sp
-                                ),
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Boumusic",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 22.sp
+                                    ),
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
 
-                            if (sleepTimerMinutesLeft != null) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(NeonCyan.copy(alpha = 0.15f))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text("⏱ ${sleepTimerMinutesLeft}m", color = NeonCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                if (sleepTimerMinutesLeft != null) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(NeonCyan.copy(alpha = 0.15f))
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = "⏱ ${sleepTimerMinutesLeft}m",
+                                            color = NeonCyan,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.width(8.dp))
 
                             IconButton(
                                 onClick = { viewModel.setTransferScreenOpen(true) },
@@ -626,31 +793,52 @@ fun MainScreen(
                             FilterChip(
                                 selected = songsSubTab == 0 && selectedArtist == null && selectedAlbum == null && selectedGenre == null,
                                 onClick = { viewModel.setSongsSubTab(0) },
-                                label = { Text("Todas (${allSongs.size})") },
+                                label = { Text("Todas (${allSongs.size})", maxLines = 1, softWrap = false) },
                                 colors = chipColors()
                             )
                             FilterChip(
                                 selected = songsSubTab == 1 || selectedArtist != null,
                                 onClick = { viewModel.setSongsSubTab(1) },
-                                label = { Text(selectedArtist ?: "Artistas") },
+                                label = {
+                                    Text(
+                                        text = selectedArtist ?: "Artistas",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 160.dp)
+                                    )
+                                },
                                 colors = chipColors()
                             )
                             FilterChip(
                                 selected = songsSubTab == 2 || selectedAlbum != null,
                                 onClick = { viewModel.setSongsSubTab(2) },
-                                label = { Text(selectedAlbum ?: "Álbumes") },
+                                label = {
+                                    Text(
+                                        text = selectedAlbum ?: "Álbumes",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 160.dp)
+                                    )
+                                },
                                 colors = chipColors()
                             )
                             FilterChip(
                                 selected = songsSubTab == 3 || selectedGenre != null,
                                 onClick = { viewModel.setSongsSubTab(3) },
-                                label = { Text(selectedGenre ?: "Géneros") },
+                                label = {
+                                    Text(
+                                        text = selectedGenre ?: "Géneros",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 160.dp)
+                                    )
+                                },
                                 colors = chipColors()
                             )
                             FilterChip(
                                 selected = songsSubTab == 4,
                                 onClick = { viewModel.setSongsSubTab(4) },
-                                label = { Text("Historial") },
+                                label = { Text("Historial", maxLines = 1, softWrap = false) },
                                 colors = chipColors()
                             )
                         }
@@ -666,8 +854,10 @@ fun MainScreen(
                                 placeholder = {
                                     Text(
                                         text = stringResource(R.string.search_hint),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = TextSecondary
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 },
                                 leadingIcon = {
@@ -744,8 +934,8 @@ fun MainScreen(
                                             Icon(Icons.Default.Person, contentDescription = null, tint = NeonCyan)
                                             Spacer(modifier = Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(artistName, color = TextPrimary, fontWeight = FontWeight.Bold)
-                                                Text("$count canciones", color = TextSecondary, fontSize = 12.sp)
+                                                Text(artistName, color = TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text("$count canciones", color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                         Spacer(modifier = Modifier.height(6.dp))
@@ -771,8 +961,8 @@ fun MainScreen(
                                             Icon(Icons.Default.Album, contentDescription = null, tint = ElectricPurple)
                                             Spacer(modifier = Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(albumName, color = TextPrimary, fontWeight = FontWeight.Bold)
-                                                Text("${albumSongs.firstOrNull()?.artist ?: ""} • ${albumSongs.size} pistas", color = TextSecondary, fontSize = 12.sp)
+                                                Text(albumName, color = TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text("${albumSongs.firstOrNull()?.artist ?: ""} • ${albumSongs.size} pistas", color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                         Spacer(modifier = Modifier.height(6.dp))
@@ -798,8 +988,8 @@ fun MainScreen(
                                             Icon(Icons.Default.Category, contentDescription = null, tint = ElectricPurple)
                                             Spacer(modifier = Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(genreName, color = TextPrimary, fontWeight = FontWeight.Bold)
-                                                Text("$count canciones", color = TextSecondary, fontSize = 12.sp)
+                                                Text(genreName, color = TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text("$count canciones", color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                         Spacer(modifier = Modifier.height(6.dp))
@@ -886,6 +1076,7 @@ fun MainScreen(
                         onCycleRepeat = { viewModel.cycleRepeatMode() },
                         onSetSleepTimer = { viewModel.setSleepTimer(it) },
                         onShareClick = { viewModel.openShareOptions(it) },
+                        onDeleteClick = { songPendingDelete = it },
                         onOpenEqualizer = { showEqualizerDialog = true },
                         onOpenQueue = { showQueueSheet = true },
                         onSkipToNextFolder = { viewModel.skipToNextFtpFolder() },
@@ -963,15 +1154,26 @@ private fun EmptyLibraryContent(
             Spacer(modifier = Modifier.height(8.dp))
             Text("Transfiere canciones directamente desde tu ordenador por Wi-Fi o cópialas a la carpeta Music.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, textAlign = TextAlign.Center)
             Spacer(modifier = Modifier.height(20.dp))
-            Row {
-                Button(onClick = onOpenTransfer, colors = ButtonDefaults.buttonColors(containerColor = NeonCyan)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(0.85f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Button(
+                    onClick = onOpenTransfer,
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Icon(Icons.Default.Wifi, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Transferir desde PC", color = DarkBackground, fontWeight = FontWeight.Bold)
+                    Text("Transferir desde PC", color = DarkBackground, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Button(onClick = onRefresh, colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant)) {
-                    Text(stringResource(R.string.refresh), color = TextPrimary)
+                Button(
+                    onClick = onRefresh,
+                    colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.refresh), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

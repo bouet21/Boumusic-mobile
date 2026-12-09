@@ -3,9 +3,11 @@ package com.boumusic.player.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,6 +79,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.boumusic.player.ui.theme.DarkBackground
@@ -139,7 +142,7 @@ fun SettingsDialog(
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Selector de pestañas: General / Personalización
+                // Selector de pestañas: General / Tema
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -154,13 +157,20 @@ fun SettingsDialog(
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (selectedTab == 0) NeonCyan.copy(alpha = 0.2f) else androidx.compose.ui.graphics.Color.Transparent)
                             .clickable { selectedTab = 0 }
-                            .padding(vertical = 8.dp),
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Tune, contentDescription = null, tint = if (selectedTab == 0) NeonCyan else TextSecondary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("General & Audio", color = if (selectedTab == 0) TextPrimary else TextSecondary, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal, fontSize = 12.sp)
+                            Icon(Icons.Default.Tune, contentDescription = null, tint = if (selectedTab == 0) NeonCyan else TextSecondary, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "General",
+                                color = if (selectedTab == 0) TextPrimary else TextSecondary,
+                                fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -170,13 +180,20 @@ fun SettingsDialog(
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (selectedTab == 1) ElectricPurple.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.Transparent)
                             .clickable { selectedTab = 1 }
-                            .padding(vertical = 8.dp),
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Palette, contentDescription = null, tint = if (selectedTab == 1) ElectricPurple else TextSecondary, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Personalización", color = if (selectedTab == 1) TextPrimary else TextSecondary, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal, fontSize = 12.sp)
+                            Icon(Icons.Default.Palette, contentDescription = null, tint = if (selectedTab == 1) ElectricPurple else TextSecondary, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Aspecto",
+                                color = if (selectedTab == 1) TextPrimary else TextSecondary,
+                                fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -224,11 +241,12 @@ fun SettingsDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.GraphicEq, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Ecualizador, Crossfade & Loudness", color = NeonCyan, fontSize = 13.sp)
+                    Text("Ecualizador y Audio", color = NeonCyan, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -240,11 +258,12 @@ fun SettingsDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.Leaderboard, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Estadísticas y Resumen Trimestral", color = NeonCyan, fontSize = 13.sp)
+                    Text("Estadísticas y Resumen", color = NeonCyan, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -280,14 +299,16 @@ fun SettingsDialog(
                 Text("Duración mínima de pista:", color = TextSecondary, fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(3 to "3s", 15 to "15s", 30 to "30s", 60 to "1m").forEach { (sec, label) ->
                         FilterChip(
                             selected = minDurationSec == sec,
                             onClick = { viewModel.setMinDurationSeconds(sec) },
-                            label = { Text(label, fontSize = 11.sp) },
+                            label = { Text(label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ElectricPurple,
                                 selectedLabelColor = TextPrimary,
@@ -304,11 +325,12 @@ fun SettingsDialog(
                     onClick = { showExcludedFoldersDialog = true },
                     colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.FolderOff, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Gestionar carpetas ignoradas (${excludedFolders.size})", color = TextPrimary, fontSize = 13.sp)
+                    Text("Carpetas ignoradas (${excludedFolders.size})", color = TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -351,11 +373,12 @@ fun SettingsDialog(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Reescanear música del dispositivo", color = TextPrimary, fontSize = 13.sp)
+                    Text("Reescanear biblioteca", color = TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -382,22 +405,24 @@ fun SettingsDialog(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.FileDownload, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Exportar JSON", color = NeonCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Default.FileDownload, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Exportar", color = NeonCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     Button(
                         onClick = { showImportDialog = true },
                         colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.FileUpload, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Importar JSON", color = ElectricPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Default.FileUpload, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Importar", color = ElectricPurple, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
@@ -557,13 +582,16 @@ fun SettingsDialog(
 
 @Composable
 private fun SettingsSectionHeader(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
         Icon(icon, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold),
-            color = TextSecondary
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
+            color = TextSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
     }
 }
@@ -723,7 +751,9 @@ private fun PersonalizationTabContent(context: android.content.Context) {
         Text("Color de Fondo General:", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             backgroundColors.forEach { (bg, label) ->
@@ -740,9 +770,16 @@ private fun PersonalizationTabContent(context: android.content.Context) {
                         .clickable {
                             ThemeManager.applyCustomColors(context, AppThemeState.primaryColor, AppThemeState.secondaryColor, bg)
                         }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text(label, color = if (isSelected) NeonCyan else TextPrimary, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                    Text(
+                        text = label,
+                        color = if (isSelected) NeonCyan else TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -818,11 +855,18 @@ private fun PersonalizationTabContent(context: android.content.Context) {
             onClick = { wallpaperLauncher.launch("image/*") },
             colors = ButtonDefaults.buttonColors(containerColor = DarkSurfaceVariant),
             shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.Wallpaper, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text(if (wall != null) "Cambiar imagen de fondo" else "Seleccionar imagen de fondo...", color = TextPrimary, fontSize = 12.sp)
+            Text(
+                text = if (wall != null) "Cambiar fondo" else "Elegir imagen de fondo",
+                color = TextPrimary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -863,11 +907,12 @@ private fun PersonalizationTabContent(context: android.content.Context) {
             },
             colors = ButtonDefaults.buttonColors(containerColor = DarkBackground),
             shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, DarkCardBorder, RoundedCornerShape(12.dp))
         ) {
             Icon(Icons.Default.RestartAlt, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Restablecer apariencia original", color = TextSecondary, fontSize = 12.sp)
+            Text("Restablecer apariencia", color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 
         Spacer(modifier = Modifier.height(10.dp))

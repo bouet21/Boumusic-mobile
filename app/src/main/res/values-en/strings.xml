@@ -52,4 +52,9 @@
     <string name="close">Close</string>
     <string name="done">Done</string>
     <string name="cancel">Cancel</string>
+    <string name="delete_song">Delete song</string>
+    <string name="delete_song_confirm_title">Delete song</string>
+    <string name="delete_song_confirm_local">Are you sure you want to permanently delete this song from your device?</string>
+    <string name="delete_song_confirm_remote">Are you sure you want to permanently delete this file from the remote server?</string>
+    <string name="delete">Delete</string>
 </resources>

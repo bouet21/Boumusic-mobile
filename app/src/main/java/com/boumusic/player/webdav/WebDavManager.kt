@@ -338,4 +338,32 @@ class WebDavManager(private val context: Context? = null) {
             Result.failure(e)
         }
     }
+
+    suspend fun deleteFile(
+        config: FtpConfig,
+        remotePath: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val url = buildUrl(config, remotePath)
+            val requestBuilder = Request.Builder()
+                .url(url)
+                .delete()
+
+            val user = config.username.trim()
+            if (user.isNotBlank() && !user.equals("anonymous", ignoreCase = true)) {
+                requestBuilder.header("Authorization", Credentials.basic(user, config.password))
+            }
+
+            client.newCall(requestBuilder.build()).execute().use { response ->
+                if (response.isSuccessful || response.code in 200..299) {
+                    Result.success(Unit)
+                } else {
+                    Result.failure(Exception("Error WebDAV HTTP ${response.code}: ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Result.failure(e)
+        }
+    }
 }

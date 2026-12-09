@@ -3,6 +3,7 @@ package com.boumusic.player.ui.viewmodel
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import android.content.IntentSender
 import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
@@ -18,6 +19,7 @@ import androidx.media3.session.SessionToken
 import com.boumusic.player.audio.EqualizerManager
 import android.media.MediaScannerConnection
 import com.boumusic.player.data.BackupManager
+import com.boumusic.player.data.DeleteSongResult
 import com.boumusic.player.data.HistoryAndStatsManager
 import com.boumusic.player.data.MusicRepository
 import com.boumusic.player.data.PlaylistRepository
@@ -470,6 +472,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _shareTarget = MutableStateFlow<ShareTarget?>(null)
     val shareTarget: StateFlow<ShareTarget?> = _shareTarget.asStateFlow()
+
+    // Consentimiento del sistema (Android 10/11+) para borrar archivos locales en MediaStore
+    data class PendingDeleteConsent(
+        val intentSender: IntentSender,
+        val song: Song,
+        val retryAfterGrant: Boolean
+    )
+
+    private val _pendingDeleteConsent = MutableStateFlow<PendingDeleteConsent?>(null)
+    val pendingDeleteConsent: StateFlow<PendingDeleteConsent?> = _pendingDeleteConsent.asStateFlow()
 
     // Filtros de biblioteca y carpetas excluidas
     private val _excludedFolders = MutableStateFlow(repository.getExcludedFolders())
@@ -1681,6 +1693,180 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     ).show()
                 }
             }
+        }
+    }
+
+    // BORRADO FÍSICO DE CANCIONES (LOCAL Y SERVIDORES REMOTOS SMB/FTP/WEBDAV)
+    fun deleteSong(song: Song, onResult: ((Boolean, String) -> Unit)? = null) {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            if (!song.isFtp) {
+                when (val result = repository.deleteLocalSong(song)) {
+                    is DeleteSongResult.Deleted -> {
+                        cleanupAfterSongDeleted(song)
+                        Toast.makeText(context, "Canción eliminada: ${song.title}", Toast.LENGTH_SHORT).show()
+                        onResult?.invoke(true, "Canción eliminada")
+                    }
+                    is DeleteSongResult.RequiresUserConsent -> {
+                        _pendingDeleteConsent.value = PendingDeleteConsent(
+                            intentSender = result.intentSender,
+                            song = result.song,
+                            retryAfterGrant = result.retryAfterGrant
+                        )
+                    }
+                    is DeleteSongResult.Failed -> {
+                        Toast.makeText(context, "No se pudo borrar: ${result.reason}", Toast.LENGTH_LONG).show()
+                        onResult?.invoke(false, result.reason)
+                    }
+                }
+            } else {
+                val targetConfig = ftpManager.currentConfig?.takeIf {
+                    song.ftpServerHost.isBlank() || it.host.equals(song.ftpServerHost, ignoreCase = true)
+                } ?: _savedFtpConfigs.value.firstOrNull {
+                    it.host.equals(song.ftpServerHost, ignoreCase = true)
+                } ?: ftpManager.currentConfig
+
+                if (targetConfig == null) {
+                    val msg = "Conecta primero al servidor remoto para borrar esta canción"
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    onResult?.invoke(false, msg)
+                    return@launch
+                }
+
+                val remotePath = song.ftpPath.ifBlank { song.dataPath }
+                val deleteRes = ftpManager.deleteSong(remotePath, targetConfig)
+                deleteRes.onSuccess {
+                    cleanupAfterSongDeleted(song)
+                    Toast.makeText(context, "Canción eliminada del servidor: ${song.title}", Toast.LENGTH_SHORT).show()
+                    onResult?.invoke(true, "Canción eliminada del servidor")
+                }.onFailure { err ->
+                    val reason = err.localizedMessage ?: "Sin permisos en el servidor"
+                    Toast.makeText(context, "No se pudo borrar: $reason", Toast.LENGTH_LONG).show()
+                    onResult?.invoke(false, reason)
+                }
+            }
+        }
+    }
+
+    fun deleteFtpItem(item: FtpItem) {
+        if (item.isDirectory) return
+        val cfg = _currentFtpConfig.value
+        val host = cfg?.host ?: ""
+        val song = Song(
+            id = (item.path + host).hashCode().toLong(),
+            title = item.name.substringBeforeLast("."),
+            artist = cfg?.name ?: "Servidor remoto",
+            album = item.path.substringBeforeLast("/").ifBlank { "/" },
+            duration = 0L,
+            contentUri = Uri.EMPTY,
+            albumArtUri = null,
+            dataPath = item.path,
+            isFtp = true,
+            ftpPath = item.path,
+            ftpServerHost = host
+        )
+        deleteSong(song)
+    }
+
+    fun onDeleteConsentResult(granted: Boolean) {
+        val pending = _pendingDeleteConsent.value ?: return
+        _pendingDeleteConsent.value = null
+        val context = getApplication<Application>()
+
+        if (!granted) {
+            Toast.makeText(context, "Borrado cancelado", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        viewModelScope.launch {
+            val success = if (pending.retryAfterGrant) {
+                repository.finalizeLocalSongDeletionAfterGrant(pending.song)
+            } else {
+                true
+            }
+
+            if (success) {
+                cleanupAfterSongDeleted(pending.song)
+                Toast.makeText(context, "Canción eliminada: ${pending.song.title}", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "No se pudo completar el borrado del archivo", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private suspend fun cleanupAfterSongDeleted(song: Song) {
+        val controller = mediaController
+        val currentQueue = _playbackQueue.value.toMutableList()
+        val matchingIndices = currentQueue.mapIndexedNotNull { idx, qSong ->
+            val matches = qSong.id == song.id || (song.isFtp && qSong.isFtp && qSong.ftpPath == song.ftpPath)
+            if (matches) idx else null
+        }
+
+        val isDeletingCurrent = _currentSong.value?.let { cur ->
+            cur.id == song.id || (song.isFtp && cur.isFtp && cur.ftpPath == song.ftpPath)
+        } ?: false
+
+        if (controller != null) {
+            if (isDeletingCurrent && currentQueue.size <= matchingIndices.size) {
+                controller.stop()
+                controller.clearMediaItems()
+                _playbackQueue.value = emptyList()
+                _currentSong.value = null
+                _isPlaying.value = false
+                _isNowPlayingExpanded.value = false
+            } else if (matchingIndices.isNotEmpty()) {
+                for (idx in matchingIndices.reversed()) {
+                    if (idx in 0 until controller.mediaItemCount) {
+                        controller.removeMediaItem(idx)
+                    }
+                    if (idx in currentQueue.indices) {
+                        currentQueue.removeAt(idx)
+                    }
+                }
+                _playbackQueue.value = currentQueue
+                if (isDeletingCurrent) {
+                    val newCurrentIdx = controller.currentMediaItemIndex
+                    _currentSong.value = currentQueue.getOrNull(newCurrentIdx)
+                }
+            } else if (isDeletingCurrent) {
+                controller.stop()
+                _currentSong.value = null
+                _isPlaying.value = false
+                _isNowPlayingExpanded.value = false
+            }
+        } else if (isDeletingCurrent) {
+            _currentSong.value = null
+            _isPlaying.value = false
+            _isNowPlayingExpanded.value = false
+        }
+
+        // Quitar de biblioteca local / listas FTP en memoria
+        if (!song.isFtp) {
+            _songs.value = _songs.value.filter { it.id != song.id }
+        } else {
+            val remotePath = song.ftpPath.ifBlank { song.dataPath }
+            _ftpItems.value = _ftpItems.value.filter { it.path != remotePath }
+            _ftpSearchResults.value = _ftpSearchResults.value.filter { it.path != remotePath }
+            _currentFtpPlaylist.value = _currentFtpPlaylist.value.filter {
+                it.id != song.id && it.ftpPath != remotePath
+            }
+        }
+
+        // Quitar de todas las listas de reproducción y del historial
+        playlistRepo.removeSongFromAllPlaylists(song.id)
+        loadPlaylists()
+        _selectedPlaylist.value?.let { sel ->
+            if (sel.songIds.contains(song.id) || sel.ftpSongs.any { it.id == song.id }) {
+                _selectedPlaylist.value = sel.copy(
+                    songIds = sel.songIds.filter { it != song.id },
+                    ftpSongs = sel.ftpSongs.filter { it.id != song.id }
+                )
+            }
+        }
+        historyManager.removeSongFromHistory(song.id)
+
+        if (!song.isFtp) {
+            loadSongs()
         }
     }
 

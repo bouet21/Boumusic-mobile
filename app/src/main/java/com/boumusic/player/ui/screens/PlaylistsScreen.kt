@@ -21,11 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,9 +53,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.boumusic.player.model.Playlist
+import com.boumusic.player.model.Song
 import com.boumusic.player.ui.components.SongListItem
 import com.boumusic.player.ui.theme.DarkBackground
 import com.boumusic.player.ui.theme.DarkCardBorder
@@ -79,6 +83,152 @@ fun PlaylistsScreen(
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
+    var songForMenu by remember { mutableStateOf<Song?>(null) }
+    var songPendingDelete by remember { mutableStateOf<Song?>(null) }
+
+    if (songForMenu != null && selectedPlaylist != null) {
+        val s = songForMenu!!
+        val activePlaylist = selectedPlaylist!!
+        AlertDialog(
+            onDismissRequest = { songForMenu = null },
+            containerColor = DarkSurface,
+            title = {
+                Text(s.title, color = TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "${s.artist} • ${s.album}",
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                viewModel.playNext(s)
+                                songForMenu = null
+                                Toast.makeText(context, "Se reproducirá a continuación", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = NeonCyan)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text("Reproducir a continuación", color = TextPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                viewModel.openShareOptions(s)
+                                songForMenu = null
+                            }
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, tint = NeonCyan)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text("Compartir canción", color = TextPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                viewModel.removeSongFromPlaylist(activePlaylist.id, s.id)
+                                songForMenu = null
+                            }
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.RemoveCircleOutline, contentDescription = null, tint = TextSecondary)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text("Quitar de esta lista", color = TextSecondary, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                songForMenu = null
+                                songPendingDelete = s
+                            }
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF5252))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text("Borrar canción", color = Color(0xFFFF5252), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { songForMenu = null }) {
+                    Text("Cerrar", color = TextSecondary)
+                }
+            }
+        )
+    }
+
+    if (songPendingDelete != null) {
+        val targetDelete = songPendingDelete!!
+        AlertDialog(
+            onDismissRequest = { songPendingDelete = null },
+            containerColor = DarkSurface,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text("Borrar canción", color = TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = targetDelete.title,
+                        color = NeonCyan,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (targetDelete.isFtp) {
+                            "¿Seguro que quieres eliminar este archivo permanentemente del servidor remoto?"
+                        } else {
+                            "¿Seguro que quieres eliminar esta canción permanentemente del dispositivo?"
+                        },
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteSong(targetDelete)
+                        songPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252))
+                ) {
+                    Text("Borrar", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { songPendingDelete = null }) {
+                    Text("Cancelar", color = TextSecondary)
+                }
+            }
+        )
+    }
 
     if (showCreateDialog) {
         AlertDialog(
@@ -147,13 +297,17 @@ fun PlaylistsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = playlist.name,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp),
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${playlistSongs.size} canciones",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
@@ -218,28 +372,12 @@ fun PlaylistsScreen(
                 } else {
                     LazyColumn(modifier = Modifier.weight(1f)) {
                         items(playlistSongs, key = { it.id }) { song ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SongListItem(
-                                    song = song,
-                                    isPlayingThis = (currentSong?.id == song.id),
-                                    onClick = { viewModel.playSong(song) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = { viewModel.removeSongFromPlaylist(playlist.id, song.id) },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Quitar de lista",
-                                        tint = TextSecondary.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
+                            SongListItem(
+                                song = song,
+                                isPlayingThis = (currentSong?.id == song.id),
+                                onClick = { viewModel.playSong(song) },
+                                onMenuClick = { songForMenu = song }
+                            )
                             Spacer(modifier = Modifier.height(4.dp))
                         }
                     }
@@ -259,10 +397,15 @@ fun PlaylistsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Mis Listas de Reproducción",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary
+                        text = "Mis Listas",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     Button(
                         onClick = { showCreateDialog = true },
@@ -270,7 +413,7 @@ fun PlaylistsScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Nueva", color = DarkBackground, fontWeight = FontWeight.Bold)
+                        Text("Nueva", color = DarkBackground, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -367,13 +510,17 @@ private fun PlaylistItemCard(
             Text(
                 text = playlist.name,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = TextPrimary
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = "${playlist.songIds.size} canciones",
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 

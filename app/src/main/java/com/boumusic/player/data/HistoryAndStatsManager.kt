@@ -379,6 +379,13 @@ class HistoryAndStatsManager(private val context: Context) {
         updateFlows()
     }
 
+    fun removeSongFromHistory(songId: Long) {
+        if (historyMap.remove(songId) != null) {
+            updateFlows()
+            scheduleSave()
+        }
+    }
+
     fun exportSyncData(): JSONObject {
         val root = JSONObject()
         val historyArray = JSONArray()
