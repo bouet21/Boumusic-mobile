@@ -135,4 +135,13 @@ class BoumusicLogicTest {
         assertEquals("192.168.1.20", h2)
         assertEquals(21, p2)
     }
+
+    @Test
+    fun testYouTubeInnerTubeUrlParsing() {
+        val ext = com.boumusic.player.downloader.YouTubeInnerTubeExtractor
+        assertEquals("pHD8ec0rsH0", ext.extractVideoIdFromUrl("https://www.youtube.com/watch?v=pHD8ec0rsH0"))
+        assertEquals("Cr8K88UcO0s", ext.extractVideoIdFromUrl("https://youtu.be/Cr8K88UcO0s?si=abc"))
+        assertEquals("fJ9rUzIMcZQ", ext.extractVideoIdFromUrl("https://music.youtube.com/watch?v=fJ9rUzIMcZQ&feature=share"))
+        assertEquals("5g2hT4GmAGU", ext.extractVideoIdFromUrl("https://www.youtube.com/shorts/5g2hT4GmAGU"))
+    }
 }
