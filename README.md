@@ -1,6 +1,6 @@
 # 🎵 Boumusic — Reproductor de Música Nativo para Android
 
-[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-mobile?color=00F5D4&label=Versi%C3%B3n%20v2.3.2)](https://github.com/bouet21/Boumusic-mobile/releases/latest)
+[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-mobile?color=00F5D4&label=Versi%C3%B3n%20v2.3.3)](https://github.com/bouet21/Boumusic-mobile/releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%20%E2%80%93%2017%20(API%2024%E2%80%9337)-7B2CBF)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-blue)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-brightgreen)](https://developer.android.com/jetpack/compose)
@@ -13,18 +13,25 @@
 
 ---
 
-## 📲 Descarga Directa (v2.3.2)
+## 📲 Descarga Directa (v2.3.3)
 
 Descarga la versión más reciente en formato APK firmada y verificada, lista para instalar en móviles con **Android 7 a 17** (incluyendo Samsung Galaxy Note 10+, Android 10–16 y Android 17):
 
-👉 **[Descargar Boumusic v2.3.2 (APK)](https://github.com/bouet21/Boumusic-mobile/releases/download/v2.3.2/Boumusic.apk)**  
+👉 **[Descargar Boumusic v2.3.3 (APK)](https://github.com/bouet21/Boumusic-mobile/releases/download/v2.3.3/Boumusic.apk)**  
 *(o consulta todas las versiones en la sección de [Releases de GitHub](https://github.com/bouet21/Boumusic-mobile/releases))*
 
 ### 🔒 Verificación de Integridad (SHA-256)
 
 ```text
-94ec44298e60c42f8c67593ba9d0e38140f677378fbc1b2865f59324f5821d60  Boumusic.apk
+e944bebb9385f3acf9965622beb33d5bbd7705b7b2fe57e9fc99b41c33803fde  Boumusic.apk
 ```
+
+---
+
+## 🆕 Novedades de la v2.3.3: Nuevo Motor de Descarga Directo (YouTube InnerTube)
+
+* ⚡ **Descarga directa sin webs externas**: sustituidos `loader.to`, `Piped` e `Invidious` (bloqueados con 403/SSL) por `YouTubeInnerTubeExtractor` (búsqueda en YouTube Music `WEB_REMIX` + cliente `VISIONOS` con `visitorData` + descarga en bloques de 512 KB `&range=`).
+* 🚀 **Alta velocidad y fiabilidad**: descarga pistas completas (`.m4a` AAC) en ~0,5–1,5 segundos sin throttling, manteniendo PC Companion (Wi-Fi local) y JioSaavn verificado como respaldo.
 
 ---
 
