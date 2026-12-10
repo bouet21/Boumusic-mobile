@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -101,6 +105,9 @@ fun DownloaderScreen(
     val tasks by viewModel.downloadTasks.collectAsState()
     val availableDests by viewModel.availableDestinations.collectAsState()
     val selectedDest by viewModel.selectedDestination.collectAsState()
+    val embedCover by viewModel.downloadEmbedCover.collectAsState()
+    val organizeByFolder by viewModel.downloadOrganizeByFolder.collectAsState()
+    val autoCreatePlaylist by viewModel.downloadAutoCreatePlaylist.collectAsState()
 
     var destinationDropdownExpanded by remember { mutableStateOf(false) }
 
@@ -348,6 +355,51 @@ fun DownloaderScreen(
                         )
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Opciones Pro del Descargador (#8)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = embedCover,
+                    onClick = { viewModel.setDownloadEmbedCover(!embedCover) },
+                    label = { Text("🖼️ Carátula HD", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NeonCyan.copy(alpha = 0.2f),
+                        selectedLabelColor = NeonCyan,
+                        containerColor = DarkBackground,
+                        labelColor = TextSecondary
+                    )
+                )
+                FilterChip(
+                    selected = organizeByFolder,
+                    onClick = { viewModel.setDownloadOrganizeByFolder(!organizeByFolder) },
+                    label = { Text("📁 Subcarpeta", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NeonCyan.copy(alpha = 0.2f),
+                        selectedLabelColor = NeonCyan,
+                        containerColor = DarkBackground,
+                        labelColor = TextSecondary
+                    )
+                )
+                FilterChip(
+                    selected = autoCreatePlaylist,
+                    onClick = { viewModel.setDownloadAutoCreatePlaylist(!autoCreatePlaylist) },
+                    label = { Text("🎵 Auto-playlist", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ElectricPurple.copy(alpha = 0.25f),
+                        selectedLabelColor = TextPrimary,
+                        containerColor = DarkBackground,
+                        labelColor = TextSecondary
+                    )
+                )
             }
         }
 

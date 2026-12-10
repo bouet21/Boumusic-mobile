@@ -1,5 +1,6 @@
 package com.boumusic.player.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,8 +23,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
@@ -51,8 +56,10 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,8 +67,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.sin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -92,6 +105,9 @@ fun NowPlayingScreen(
     isShuffleEnabled: Boolean,
     repeatMode: Int,
     sleepTimerMinutesLeft: Int? = null,
+    isFavorite: Boolean = false,
+    isAutoPlayEnabled: Boolean = true,
+    isVisualizerEnabled: Boolean = true,
     onCollapse: () -> Unit,
     onPlayPauseClick: () -> Unit,
     onPreviousClick: () -> Unit,
@@ -99,6 +115,9 @@ fun NowPlayingScreen(
     onSeek: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onToggleFavorite: () -> Unit = {},
+    onToggleAutoPlay: () -> Unit = {},
+    onEditTagsClick: ((Song) -> Unit)? = null,
     onSetSleepTimer: (Int) -> Unit = {},
     onShareClick: (Song) -> Unit = {},
     onDeleteClick: ((Song) -> Unit)? = null,
@@ -308,6 +327,16 @@ fun NowPlayingScreen(
                             onShareClick(song)
                         }
                     )
+                    if (!song.isFtp && onEditTagsClick != null) {
+                        DropdownMenuItem(
+                            text = { Text("Editar metadatos y carátula", color = TextPrimary) },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = NeonCyan) },
+                            onClick = {
+                                showOptionsMenu = false
+                                onEditTagsClick(song)
+                            }
+                        )
+                    }
                     if (onDeleteClick != null) {
                         DropdownMenuItem(
                             text = { Text("Borrar canción", color = Color(0xFFFF5252), fontWeight = FontWeight.SemiBold) },
@@ -413,33 +442,61 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
-        // Título y artista
-        Text(
-            text = song.title,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            ),
-            color = TextPrimary,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
+        // Título, artista y botón de Favorito (❤️)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = TextPrimary,
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-        Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
-        Text(
-            text = "${song.artist} • ${song.album}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
+                Text(
+                    text = "${song.artist} • ${song.album}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-        Spacer(modifier = Modifier.height(14.dp))
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(42.dp)) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = if (isFavorite) "Quitar de favoritas" else "Marcar favorita",
+                    tint = if (isFavorite) Color(0xFFFF4081) else TextSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        // Visualizador de audio neón (#7)
+        if (isVisualizerEnabled) {
+            Spacer(modifier = Modifier.height(10.dp))
+            MobileAudioVisualizerBar(
+                isPlaying = isPlaying,
+                seed = song.id,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Barra de progreso y tiempos (Slider)
         val effectivePosition = if (isUserDraggingSlider) draggedPosition else currentPosition.toFloat()
@@ -573,6 +630,9 @@ fun NowPlayingScreen(
             IconButton(onClick = onOpenEqualizer, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Default.GraphicEq, contentDescription = "Ecualizador", tint = NeonCyan, modifier = Modifier.size(20.dp))
             }
+            IconButton(onClick = onToggleAutoPlay, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.AllInclusive, contentDescription = "Radio infinita", tint = if (isAutoPlayEnabled) ElectricPurple else TextSecondary, modifier = Modifier.size(20.dp))
+            }
             IconButton(onClick = { showSleepTimerDialog = true }, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Default.Bedtime, contentDescription = "Temporizador", tint = if (sleepTimerMinutesLeft != null) NeonCyan else TextSecondary, modifier = Modifier.size(20.dp))
             }
@@ -591,4 +651,50 @@ private fun formatTime(timeMs: Float): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return String.format("%02d:%02d", minutes, seconds)
+}
+
+@Composable
+private fun MobileAudioVisualizerBar(
+    isPlaying: Boolean,
+    seed: Long,
+    modifier: Modifier = Modifier
+) {
+    var phase by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isPlaying) {
+        while (isPlaying) {
+            phase += 1L
+            delay(50)
+        }
+    }
+
+    val brush = Brush.horizontalGradient(listOf(NeonCyan, ElectricPurple, NeonCyan))
+    Canvas(modifier = modifier) {
+        val barCount = 24
+        val gap = 6f
+        val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(3f)
+        val t = phase * 0.24
+        val seedOffset = (seed % 97).toDouble() * 0.13
+
+        for (i in 0 until barCount) {
+            val norm = if (isPlaying) {
+                val centerBias = 1.0 - abs(i - barCount / 2.0) / (barCount / 1.45)
+                val w1 = sin(t + i * 0.55 + seedOffset)
+                val w2 = sin(t * 1.7 - i * 0.37)
+                val w3 = sin(t * 0.8 + i * 1.1)
+                ((0.5 + 0.28 * w1 + 0.15 * w2 + 0.07 * w3) * centerBias.coerceIn(0.35, 1.0)).toFloat().coerceIn(0.12f, 1.0f)
+            } else {
+                0.10f
+            }
+            val barH = (size.height * norm).coerceIn(3f, size.height)
+            val x = i * (barWidth + gap)
+            val y = (size.height - barH) / 2f
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(x, y),
+                size = Size(barWidth, barH),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                alpha = if (isPlaying) 0.9f else 0.3f
+            )
+        }
+    }
 }

@@ -16,12 +16,15 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.boumusic.player.audio.AndroidTagEditor
 import com.boumusic.player.audio.EqualizerManager
 import android.media.MediaScannerConnection
 import com.boumusic.player.data.BackupManager
 import com.boumusic.player.data.DeleteSongResult
 import com.boumusic.player.data.HistoryAndStatsManager
 import com.boumusic.player.data.MusicRepository
+import com.boumusic.player.data.OfflineSyncManager
+import com.boumusic.player.data.OfflineTrackEntry
 import com.boumusic.player.data.PlaylistRepository
 import com.boumusic.player.downloader.AndroidTrackDownloaderEngine
 import com.boumusic.player.downloader.DestinationType
@@ -46,7 +49,9 @@ import com.boumusic.player.sync.NetworkSyncManager
 import com.boumusic.player.transfer.NetworkUtils
 import com.boumusic.player.transfer.TransferServer
 import com.boumusic.player.util.NotificationHelper
+import com.boumusic.player.util.ReleaseUpdateInfo
 import com.boumusic.player.util.ShareHelper
+import com.boumusic.player.util.UpdateChecker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,6 +71,13 @@ import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+enum class SmartPlaylistType(val id: String, val title: String, val subtitle: String) {
+    FAVORITES("smart_favorites", "❤️ Favoritas", "Tus canciones marcadas con Me gusta"),
+    RECENTLY_ADDED("smart_recent", "🆕 Recientes", "Últimas añadidas a tu biblioteca"),
+    MOST_PLAYED("smart_most_played", "🔥 Más escuchadas", "Tus temas más reproducidos"),
+    NEVER_PLAYED("smart_never_played", "✨ Sin escuchar", "Pendientes de descubrir")
+}
+
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = MusicRepository(application)
@@ -74,7 +86,232 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val ftpStreamBridge = FtpStreamBridge(ftpManager)
     val equalizerManager = EqualizerManager(application)
     val historyManager = HistoryAndStatsManager(application)
+    val offlineSyncManager = OfflineSyncManager(application)
     private val audioPrefs = application.getSharedPreferences("boumusic_audio_prefs", Context.MODE_PRIVATE)
+
+    // FAVORITAS Y LISTAS INTELIGENTES (#3)
+    private val _favoriteSongIds = MutableStateFlow(
+        (audioPrefs.getStringSet("favorite_song_ids", emptySet()) ?: emptySet())
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+    )
+    val favoriteSongIds: StateFlow<Set<Long>> = _favoriteSongIds.asStateFlow()
+
+    private val _selectedSmartPlaylist = MutableStateFlow<SmartPlaylistType?>(null)
+    val selectedSmartPlaylist: StateFlow<SmartPlaylistType?> = _selectedSmartPlaylist.asStateFlow()
+
+    fun selectSmartPlaylist(type: SmartPlaylistType?) {
+        _selectedSmartPlaylist.value = type
+        if (type != null) _selectedPlaylist.value = null
+    }
+
+    fun isFavorite(songId: Long): Boolean = _favoriteSongIds.value.contains(songId)
+
+    fun toggleFavorite(song: Song) {
+        val updated = _favoriteSongIds.value.toMutableSet()
+        if (!updated.add(song.id)) updated.remove(song.id)
+        _favoriteSongIds.value = updated
+        audioPrefs.edit().putStringSet("favorite_song_ids", updated.map { it.toString() }.toSet()).apply()
+    }
+
+    fun getSmartPlaylistSongs(type: SmartPlaylistType): List<Song> {
+        val all = _songs.value
+        return when (type) {
+            SmartPlaylistType.FAVORITES -> {
+                val favs = _favoriteSongIds.value
+                all.filter { it.id in favs }
+            }
+            SmartPlaylistType.RECENTLY_ADDED -> all.sortedByDescending { it.id }.take(50)
+            SmartPlaylistType.MOST_PLAYED -> {
+                val topIds = historyManager.getMostPlayedSongIds(50)
+                val map = all.associateBy { it.id }
+                topIds.mapNotNull { map[it] }
+            }
+            SmartPlaylistType.NEVER_PLAYED -> {
+                val played = historyManager.getAllPlayedSongIds()
+                all.filter { it.id !in played }
+            }
+        }
+    }
+
+    fun playSmartPlaylist(type: SmartPlaylistType, startSong: Song? = null) {
+        val list = getSmartPlaylistSongs(type)
+        if (list.isEmpty()) return
+        val idx = if (startSong != null) list.indexOfFirst { it.id == startSong.id }.coerceAtLeast(0) else 0
+        playSongList(list, idx)
+    }
+
+    // RADIO INFINITA / AUTO-PLAY (#10)
+    private val _isAutoPlayEnabled = MutableStateFlow(audioPrefs.getBoolean("auto_play_enabled", true))
+    val isAutoPlayEnabled: StateFlow<Boolean> = _isAutoPlayEnabled.asStateFlow()
+
+    fun toggleAutoPlay() {
+        val next = !_isAutoPlayEnabled.value
+        _isAutoPlayEnabled.value = next
+        audioPrefs.edit().putBoolean("auto_play_enabled", next).apply()
+    }
+
+    internal fun pickAutoPlayNextSong(reference: Song?, excludeIds: Set<Long>): Song? {
+        val library = _songs.value
+        if (library.isEmpty()) return null
+        val freshPool = library.filter { it.id !in excludeIds && it.id != reference?.id }
+        val pool = if (freshPool.isNotEmpty()) freshPool else library.filter { it.id != reference?.id }
+        if (pool.isEmpty()) return null
+        if (reference == null) return pool.random()
+        return pool.maxByOrNull { cand ->
+            var score = (0..25).random()
+            if (reference.artist.isNotBlank() && cand.artist.equals(reference.artist, ignoreCase = true)) score += 50
+            if (reference.genre.isNotBlank() && cand.genre.equals(reference.genre, ignoreCase = true)) score += 30
+            if (reference.album.isNotBlank() && cand.album.equals(reference.album, ignoreCase = true)) score += 20
+            score
+        }
+    }
+
+    // VISUALIZADOR DE AUDIO (#7)
+    private val _isVisualizerEnabled = MutableStateFlow(audioPrefs.getBoolean("visualizer_enabled", true))
+    val isVisualizerEnabled: StateFlow<Boolean> = _isVisualizerEnabled.asStateFlow()
+
+    fun setVisualizerEnabled(enabled: Boolean) {
+        _isVisualizerEnabled.value = enabled
+        audioPrefs.edit().putBoolean("visualizer_enabled", enabled).apply()
+    }
+
+    // ACTUALIZADOR GITHUB RELEASES (#5)
+    private val _availableUpdate = MutableStateFlow<ReleaseUpdateInfo?>(null)
+    val availableUpdate: StateFlow<ReleaseUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _isCheckingUpdates = MutableStateFlow(false)
+    val isCheckingUpdates: StateFlow<Boolean> = _isCheckingUpdates.asStateFlow()
+
+    private val _updateStatusMessage = MutableStateFlow<String?>(null)
+    val updateStatusMessage: StateFlow<String?> = _updateStatusMessage.asStateFlow()
+
+    fun dismissUpdateDialog() {
+        _availableUpdate.value = null
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        if (_isCheckingUpdates.value) return
+        viewModelScope.launch {
+            _isCheckingUpdates.value = true
+            if (!silent) _updateStatusMessage.value = "Comprobando última versión..."
+            val res = UpdateChecker.checkForUpdates()
+            res.onSuccess { info ->
+                if (info != null) {
+                    _availableUpdate.value = info
+                    if (!silent) _updateStatusMessage.value = "Nueva versión disponible: ${info.versionTag}"
+                } else if (!silent) {
+                    _updateStatusMessage.value = "Ya tienes la última versión (v${com.boumusic.player.BuildConfig.VERSION_NAME})"
+                }
+            }.onFailure { err ->
+                if (!silent) _updateStatusMessage.value = "No se pudo comprobar: ${err.message}"
+            }
+            _isCheckingUpdates.value = false
+        }
+    }
+
+    // EDITOR DE METADATOS Y CARÁTULAS (#4)
+    private val _songToEditTags = MutableStateFlow<Song?>(null)
+    val songToEditTags: StateFlow<Song?> = _songToEditTags.asStateFlow()
+
+    fun setSongToEditTags(song: Song?) {
+        _songToEditTags.value = song
+    }
+
+    fun editSongTags(
+        song: Song,
+        newTitle: String,
+        newArtist: String,
+        newAlbum: String,
+        newGenre: String,
+        coverUrl: String? = null,
+        localCoverUri: Uri? = null,
+        onDone: (Boolean, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = AndroidTagEditor.saveSongTags(
+                context = getApplication(),
+                song = song,
+                newTitle = newTitle,
+                newArtist = newArtist,
+                newAlbum = newAlbum,
+                newGenre = newGenre,
+                coverUrl = coverUrl,
+                localCoverUri = localCoverUri
+            )
+            res.onSuccess { updated ->
+                _songs.update { list -> list.map { if (it.id == updated.id) updated else it } }
+                _playbackQueue.update { q -> q.map { if (it.id == updated.id) updated else it } }
+                if (_currentSong.value?.id == updated.id) {
+                    _currentSong.value = updated
+                }
+                onDone(true, null)
+            }.onFailure { err ->
+                onDone(false, err.message)
+            }
+        }
+    }
+
+    // MODO OFFLINE PARA SERVIDORES REMOTOS (#9)
+    val offlineTracks: StateFlow<List<OfflineTrackEntry>> = offlineSyncManager.offlineTracks
+    val isOfflineSyncing: StateFlow<Boolean> = offlineSyncManager.isSyncing
+    val offlineSyncStatus: StateFlow<String?> = offlineSyncManager.syncStatus
+
+    fun isRemoteItemOffline(item: FtpItem): Boolean {
+        val host = _currentFtpConfig.value?.host ?: return false
+        return offlineSyncManager.isSynced(host, item.path)
+    }
+
+    fun saveFtpItemOffline(item: FtpItem) {
+        val cfg = _currentFtpConfig.value ?: return
+        viewModelScope.launch {
+            val res = offlineSyncManager.syncSingleItem(cfg, item, ftpManager)
+            val msg = if (res.isSuccess) "✈️ Guardada offline: ${item.name}" else "Error offline: ${res.exceptionOrNull()?.message}"
+            Toast.makeText(getApplication(), msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun saveCurrentFtpFolderOffline() {
+        val cfg = _currentFtpConfig.value ?: return
+        val items = _ftpItems.value.filter { it.isAudio }
+        if (items.isEmpty()) {
+            Toast.makeText(getApplication(), "No hay canciones en esta carpeta", Toast.LENGTH_SHORT).show()
+            return
+        }
+        viewModelScope.launch {
+            Toast.makeText(getApplication(), "✈️ Guardando ${items.size} canciones para uso offline...", Toast.LENGTH_SHORT).show()
+            val (ok, fail) = offlineSyncManager.syncFolderItems(cfg, items, ftpManager)
+            Toast.makeText(
+                getApplication(),
+                "Modo Offline: $ok guardadas" + if (fail > 0) " ($fail fallaron)" else "",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    fun playOfflineTrack(entry: OfflineTrackEntry) {
+        val all = _offlineTracksToSongs()
+        val idx = all.indexOfFirst { it.ftpPath == entry.remotePath && it.ftpServerHost == entry.host }.coerceAtLeast(0)
+        if (all.isNotEmpty()) playSongList(all, idx)
+    }
+
+    fun playAllOfflineTracks(shuffle: Boolean = false) {
+        val all = _offlineTracksToSongs()
+        if (all.isEmpty()) return
+        val list = if (shuffle) all.shuffled() else all
+        playSongList(list, 0)
+    }
+
+    fun deleteOfflineTrack(key: String) {
+        offlineSyncManager.deleteOfflineTrack(key)
+    }
+
+    fun clearAllOfflineTracks() {
+        offlineSyncManager.clearAllOffline()
+        Toast.makeText(getApplication(), "Caché offline vaciada", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun _offlineTracksToSongs(): List<Song> = offlineSyncManager.offlineTracks.value.map { it.toSong() }
 
     // Orden de clasificación de canciones
     private val _songSortOrder = MutableStateFlow(
@@ -358,6 +595,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _downloadTasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val downloadTasks: StateFlow<List<DownloadTask>> = _downloadTasks.asStateFlow()
 
+    // OPCIONES PRO DEL DESCARGADOR (#8)
+    private val _downloadEmbedCover = MutableStateFlow(true)
+    val downloadEmbedCover: StateFlow<Boolean> = _downloadEmbedCover.asStateFlow()
+    fun setDownloadEmbedCover(enabled: Boolean) { _downloadEmbedCover.value = enabled }
+
+    private val _downloadOrganizeByFolder = MutableStateFlow(false)
+    val downloadOrganizeByFolder: StateFlow<Boolean> = _downloadOrganizeByFolder.asStateFlow()
+    fun setDownloadOrganizeByFolder(enabled: Boolean) { _downloadOrganizeByFolder.value = enabled }
+
+    private val _downloadAutoCreatePlaylist = MutableStateFlow(false)
+    val downloadAutoCreatePlaylist: StateFlow<Boolean> = _downloadAutoCreatePlaylist.asStateFlow()
+    fun setDownloadAutoCreatePlaylist(enabled: Boolean) { _downloadAutoCreatePlaylist.value = enabled }
+
     private val downloadSemaphore = Semaphore(3)
     private val activeDownloadJobs = ConcurrentHashMap<String, Job>()
     private var searchResolveJob: Job? = null
@@ -437,13 +687,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun isDownloadTaskActive(stage: DownloadStage): Boolean =
         stage != DownloadStage.COMPLETED && stage != DownloadStage.ERROR
 
-    fun startDownload(track: DownloadTrackItem, customDest: DownloadDestination? = null) {
+    fun startDownload(
+        track: DownloadTrackItem,
+        customDest: DownloadDestination? = null,
+        subfolderOverride: String? = null,
+        onCompleted: ((File?) -> Unit)? = null
+    ) {
         val active = _downloadTasks.value.any {
             it.track.id == track.id && isDownloadTaskActive(it.stage)
         }
         if (active) return
 
         val dest = customDest ?: _selectedDestination.value
+        val embedCover = _downloadEmbedCover.value
+        val effectiveSubfolder = subfolderOverride ?: if (_downloadOrganizeByFolder.value) {
+            track.album.takeIf { it.isNotBlank() && !it.equals("YouTube", ignoreCase = true) && !it.equals("YouTube Stream", ignoreCase = true) }
+                ?: track.artist.takeIf { it.isNotBlank() && !it.equals("Desconocido", ignoreCase = true) }
+        } else null
+
         val task = DownloadTask(
             id = java.util.UUID.randomUUID().toString(),
             track = track,
@@ -458,7 +719,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val job = viewModelScope.launch {
             try {
                 downloadSemaphore.withPermit {
-                    val result = downloaderEngine.executeDownload(task) { updated ->
+                    val result = downloaderEngine.executeDownload(
+                        task = task,
+                        embedCoverArt = embedCover,
+                        subfolderName = effectiveSubfolder
+                    ) { updated ->
                         _downloadTasks.update { current ->
                             val idx = current.indexOfFirst { it.id == updated.id }
                             if (idx != -1) {
@@ -470,6 +735,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (result.isSuccess && dest.type == DestinationType.LOCAL) {
                         loadSongs()
+                        onCompleted?.invoke(result.getOrNull())
+                    } else {
+                        onCompleted?.invoke(null)
                     }
                 }
             } finally {
@@ -486,8 +754,40 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startDownloadAll(tracks: List<DownloadTrackItem>, customDest: DownloadDestination? = null) {
         val dest = customDest ?: _selectedDestination.value
+        val shouldAutoPlaylist = _downloadAutoCreatePlaylist.value && dest.type == DestinationType.LOCAL && tracks.size > 1
+        val batchTitle = tracks.firstOrNull()?.album?.takeIf {
+            it.isNotBlank() && !it.equals("YouTube", ignoreCase = true) && !it.equals("YouTube Stream", ignoreCase = true)
+        } ?: _downloaderQuery.value.takeIf { !it.startsWith("http") && it.isNotBlank() }?.take(36) ?: "Descarga Boumusic"
+
+        val batchSubfolder = if (_downloadOrganizeByFolder.value) batchTitle else null
+        val completedTitles = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val remaining = java.util.concurrent.atomic.AtomicInteger(tracks.size)
+
         tracks.forEach { track ->
-            startDownload(track, dest)
+            startDownload(track, dest, subfolderOverride = batchSubfolder) { file ->
+                if (file != null) completedTitles.add(track.title)
+                if (shouldAutoPlaylist && remaining.decrementAndGet() == 0 && completedTitles.isNotEmpty()) {
+                    viewModelScope.launch {
+                        delay(800)
+                        val refreshed = repository.getLocalSongs()
+                        _songs.value = refreshed
+                        val titleSet = completedTitles.map { it.lowercase() }.toSet()
+                        val matched = refreshed.filter { s ->
+                            s.title.lowercase() in titleSet || titleSet.any { t -> s.dataPath.lowercase().contains(t) }
+                        }
+                        if (matched.isNotEmpty()) {
+                            playlistRepo.createPlaylist(batchTitle)
+                            val updatedPls = playlistRepo.getPlaylists()
+                            val created = updatedPls.lastOrNull { it.name == batchTitle }
+                            if (created != null) {
+                                matched.forEach { s -> playlistRepo.addSongToPlaylist(created.id, s) }
+                                loadPlaylists()
+                                Toast.makeText(getApplication(), "🎵 Playlist '$batchTitle' creada (${matched.size} pistas)", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -545,6 +845,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         loadSavedFtpConfigs()
         ftpStreamBridge.start()
         networkSyncManager.start()
+        checkForUpdates(silent = true)
     }
 
     private fun initializeMediaController() {
@@ -627,6 +928,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     val current = _currentSong.value
                     if (current != null && current.isFtp) {
                         skipToNextFtpFolder()
+                    } else if (_repeatMode.value == Player.REPEAT_MODE_OFF && _isAutoPlayEnabled.value) {
+                        val excludeIds = _playbackQueue.value.map { it.id }.toSet()
+                        val nextAuto = pickAutoPlayNextSong(current, excludeIds)
+                        if (nextAuto != null) {
+                            val newQueue = _playbackQueue.value + nextAuto
+                            playSongList(newQueue, newQueue.lastIndex)
+                        }
                     }
                 }
             }
@@ -1076,19 +1384,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val cfg = _currentFtpConfig.value
         val host = cfg?.host ?: "Servidor FTP"
 
-        // Crear lista completa de canciones FTP para que el skip (siguiente/anterior) funcione perfectamente
+        // Crear lista completa de canciones FTP (usando copia offline si existe para reproducción instantánea sin red)
         val ftpSongs = audioItems.map { audio ->
-            val streamUrl = ftpStreamBridge.getStreamUrl(audio.path, audio.size)
+            val offlineFile = offlineSyncManager.getLocalFileIfSynced(host, audio.path)
+            val uri = if (offlineFile != null) Uri.fromFile(offlineFile) else Uri.parse(ftpStreamBridge.getStreamUrl(audio.path, audio.size))
             Song(
                 id = (audio.path + host).hashCode().toLong(),
                 title = audio.name.substringBeforeLast("."),
                 artist = cfg?.name ?: "Servidor FTP",
                 album = audio.path.substringBeforeLast("/").ifBlank { "/" },
                 duration = 0L,
-                contentUri = Uri.parse(streamUrl),
+                contentUri = uri,
                 albumArtUri = null,
-                dataPath = audio.path,
-                isFtp = true,
+                dataPath = offlineFile?.absolutePath ?: audio.path,
+                isFtp = offlineFile == null,
                 ftpPath = audio.path,
                 ftpServerHost = host
             )
@@ -1426,7 +1735,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     "ignore_messaging" to _ignoreMessagingAudio.value,
                     "excluded_folders" to _excludedFolders.value.toList()
                 )
-                val json = BackupManager.generateBackupJson(servers, playlists, settings)
+                val json = BackupManager.generateBackupJson(
+                    servers = servers,
+                    playlists = playlists,
+                    settings = settings,
+                    favoriteSongIds = _favoriteSongIds.value
+                )
                 val file = BackupManager.saveBackupToFile(getApplication(), json)
                 onResult(file)
             } catch (e: Exception) {
@@ -1452,6 +1766,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 playlistRepo.savePlaylists(currentPlaylists)
                 loadPlaylists()
+
+                if (data.favoriteSongIds.isNotEmpty()) {
+                    val mergedFavs = _favoriteSongIds.value + data.favoriteSongIds
+                    _favoriteSongIds.value = mergedFavs
+                    audioPrefs.edit().putStringSet("favorite_song_ids", mergedFavs.map { it.toString() }.toSet()).apply()
+                }
 
                 // Restaurar ajustes si existen
                 (data.settings["crossfade_seconds"] as? Number)?.toInt()?.let { setCrossfadeSeconds(it) }
@@ -1580,7 +1900,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val controller = mediaController ?: return
         val mediaItems = list.map { song ->
             val uri = if (song.isFtp) {
-                Uri.parse(ftpStreamBridge.getStreamUrl(song.ftpPath, 0L))
+                val offlineFile = offlineSyncManager.getLocalFileIfSynced(song.ftpServerHost, song.ftpPath)
+                if (offlineFile != null) Uri.fromFile(offlineFile) else Uri.parse(ftpStreamBridge.getStreamUrl(song.ftpPath, 0L))
             } else {
                 song.contentUri
             }

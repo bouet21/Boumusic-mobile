@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AirplanemodeActive
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudOff
@@ -122,11 +123,15 @@ fun FtpScreen(
     val isFtpDeepSearchActive by viewModel.isFtpDeepSearchActive.collectAsState()
     val filteredFtpItems by viewModel.filteredFtpItems.collectAsState()
 
-    // Escaneo recursivo
+    // Escaneo recursivo y Modo Offline (#9)
     val isFtpScanningAcrossFolders by viewModel.isFtpScanningAcrossFolders.collectAsState()
     val ftpScanProgressCount by viewModel.ftpScanProgressCount.collectAsState()
+    val offlineTracks by viewModel.offlineTracks.collectAsState()
+    val isOfflineSyncing by viewModel.isOfflineSyncing.collectAsState()
+    val offlineSyncStatus by viewModel.offlineSyncStatus.collectAsState()
 
     var showAddServerDialog by remember { mutableStateOf(false) }
+    var showOfflineManagerDialog by remember { mutableStateOf(false) }
     var itemPendingDelete by remember { mutableStateOf<FtpItem?>(null) }
     var pendingConnectConfig by remember { mutableStateOf<FtpConfig?>(null) }
 
@@ -341,6 +346,48 @@ fun FtpScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
+            // Tarjeta de Modo Offline (#9) — accesible incluso sin Wi-Fi ni servidor conectado
+            if (offlineTracks.isNotEmpty()) {
+                val totalMb = remember(offlineTracks) {
+                    String.format("%.1f MB", viewModel.offlineSyncManager.totalSizeMb())
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(DarkSurface)
+                        .border(1.dp, NeonCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .clickable { showOfflineManagerDialog = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(NeonCyan.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.AirplanemodeActive, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Modo Offline (${offlineTracks.size})", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Listas para escuchar sin conexión • $totalMb", color = NeonCyan, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(
+                        onClick = { viewModel.playAllOfflineTracks(shuffle = false) },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(NeonCyan)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = "Reproducir offline", tint = DarkSurface, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             if (savedConfigs.isEmpty()) {
                 // Estado vacío: bienvenida y botón grande
                 Box(
@@ -533,8 +580,25 @@ fun FtpScreen(
                     onPlayFolder = { viewModel.playCurrentFtpFolder(shuffle = false) },
                     onShuffleFolder = { viewModel.playCurrentFtpFolder(shuffle = true) },
                     onPlayAcross = { viewModel.playFtpAcrossFolders(currentPath, shuffle = false) },
-                    onShuffleAcross = { viewModel.playFtpAcrossFolders(currentPath, shuffle = true) }
+                    onShuffleAcross = { viewModel.playFtpAcrossFolders(currentPath, shuffle = true) },
+                    onSaveFolderOffline = { viewModel.saveCurrentFtpFolderOffline() }
                 )
+
+                if (isOfflineSyncing && !offlineSyncStatus.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(NeonCyan.copy(alpha = 0.12f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = NeonCyan, strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(offlineSyncStatus!!, color = NeonCyan, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
             } else {
@@ -641,8 +705,10 @@ fun FtpScreen(
                 } else {
                     LazyColumn(modifier = Modifier.weight(1f)) {
                         items(filteredFtpItems, key = { it.path }) { item ->
+                            val isOffline = remember(item.path, offlineTracks) { viewModel.isRemoteItemOffline(item) }
                             FtpItemRow(
                                 item = item,
+                                isOfflineSaved = isOffline,
                                 onOpenDir = { viewModel.navigateFtpFolder(item.path) },
                                 onPlay = { viewModel.playFtpSong(item) },
                                 onAddToPlaylist = { viewModel.addFtpSongToPlaylistDialog(item) },
@@ -651,6 +717,7 @@ fun FtpScreen(
                                         Toast.makeText(context, "Canción descargada en Music/Boumusic", Toast.LENGTH_SHORT).show()
                                     }
                                 },
+                                onSaveOffline = { viewModel.saveFtpItemOffline(item) },
                                 onPlayFolder = { path, shuffle ->
                                     viewModel.playFtpAcrossFolders(path, shuffle)
                                 },
@@ -662,6 +729,79 @@ fun FtpScreen(
                 }
             }
         }
+    }
+
+    // Diálogo gestor de canciones Offline (#9)
+    if (showOfflineManagerDialog) {
+        AlertDialog(
+            onDismissRequest = { showOfflineManagerDialog = false },
+            containerColor = DarkSurface,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("✈️ Música Offline (${offlineTracks.size})", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    if (offlineTracks.isNotEmpty()) {
+                        TextButton(onClick = { viewModel.clearAllOfflineTracks() }) {
+                            Text("Vaciar", color = Color(0xFFFF5252), fontSize = 12.sp)
+                        }
+                    }
+                }
+            },
+            text = {
+                if (offlineTracks.isEmpty()) {
+                    Text("No tienes pistas guardadas para modo offline.", color = TextSecondary, fontSize = 13.sp)
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().height(300.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(offlineTracks, key = { it.key }) { entry ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(DarkSurfaceVariant)
+                                    .clickable {
+                                        viewModel.playOfflineTrack(entry)
+                                        showOfflineManagerDialog = false
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(entry.title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${entry.serverName} • ${String.format("%.1f MB", entry.sizeBytes / (1024.0 * 1024.0))}", color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick = { viewModel.deleteOfflineTrack(entry.key) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Quitar offline", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (offlineTracks.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            viewModel.playAllOfflineTracks(shuffle = false)
+                            showOfflineManagerDialog = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonCyan)
+                    ) {
+                        Text("Reproducir todo", color = DarkSurface, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOfflineManagerDialog = false }) {
+                    Text("Cerrar", color = TextSecondary)
+                }
+            }
+        )
     }
 
     // Diálogo emergente para añadir nuevo servidor (Claro y guiado)
@@ -864,7 +1004,8 @@ private fun PlaybackActionsBar(
     onPlayFolder: () -> Unit,
     onShuffleFolder: () -> Unit,
     onPlayAcross: () -> Unit,
-    onShuffleAcross: () -> Unit
+    onShuffleAcross: () -> Unit,
+    onSaveFolderOffline: (() -> Unit)? = null
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
 
@@ -938,6 +1079,16 @@ private fun PlaybackActionsBar(
                         onShuffleAcross()
                     }
                 )
+                if (onSaveFolderOffline != null && audioCount > 0) {
+                    DropdownMenuItem(
+                        text = { Text("Guardar carpeta offline ($audioCount)", color = NeonCyan, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.AirplanemodeActive, contentDescription = null, tint = NeonCyan) },
+                        onClick = {
+                            showMoreMenu = false
+                            onSaveFolderOffline()
+                        }
+                    )
+                }
             }
         }
     }
@@ -1262,10 +1413,12 @@ private fun FtpSearchResultRow(
 @Composable
 private fun FtpItemRow(
     item: FtpItem,
+    isOfflineSaved: Boolean = false,
     onOpenDir: () -> Unit,
     onPlay: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onDownload: () -> Unit,
+    onSaveOffline: (() -> Unit)? = null,
     onPlayFolder: ((path: String, shuffle: Boolean) -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
@@ -1305,11 +1458,22 @@ private fun FtpItemRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = item.formattedSize,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                color = TextSecondary
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = item.formattedSize,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                    color = TextSecondary
+                )
+                if (isOfflineSaved && !item.isDirectory) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "✈️ Offline",
+                        color = Color(0xFF00E676),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         if (item.isDirectory) {
@@ -1371,6 +1535,16 @@ private fun FtpItemRow(
                             onAddToPlaylist()
                         }
                     )
+                    if (onSaveOffline != null) {
+                        DropdownMenuItem(
+                            text = { Text(if (isOfflineSaved) "Ya guardada offline" else "Guardar offline (sin conexión)", color = NeonCyan) },
+                            leadingIcon = { Icon(Icons.Default.AirplanemodeActive, contentDescription = null, tint = NeonCyan) },
+                            onClick = {
+                                showFileMenu = false
+                                onSaveOffline()
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Descargar al móvil", color = TextPrimary) },
                         leadingIcon = { Icon(Icons.Default.Download, contentDescription = null, tint = TextPrimary) },

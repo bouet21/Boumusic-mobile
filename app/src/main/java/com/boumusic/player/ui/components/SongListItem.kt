@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
@@ -49,6 +51,8 @@ fun SongListItem(
     onClick: () -> Unit,
     onMenuClick: (() -> Unit)? = null,
     historySubtitle: String? = null,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -173,6 +177,20 @@ fun SongListItem(
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary
             )
+        }
+
+        if (onToggleFavorite != null) {
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = if (isFavorite) "Quitar favorita" else "Marcar favorita",
+                    tint = if (isFavorite) Color(0xFFFF4081) else TextSecondary.copy(alpha = 0.55f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
 
         if (onMenuClick != null) {

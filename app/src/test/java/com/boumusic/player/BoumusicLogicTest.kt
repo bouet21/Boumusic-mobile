@@ -144,4 +144,45 @@ class BoumusicLogicTest {
         assertEquals("fJ9rUzIMcZQ", ext.extractVideoIdFromUrl("https://music.youtube.com/watch?v=fJ9rUzIMcZQ&feature=share"))
         assertEquals("5g2hT4GmAGU", ext.extractVideoIdFromUrl("https://www.youtube.com/shorts/5g2hT4GmAGU"))
     }
+
+    @Test
+    fun testUpdateCheckerVersionComparison() {
+        val u = com.boumusic.player.util.UpdateChecker
+        assertTrue(u.isNewerVersion("v2.5.0", "2.4.0"))
+        assertTrue(u.isNewerVersion("2.4.1", "2.4.0"))
+        assertFalse(u.isNewerVersion("v2.4.0", "2.4.0"))
+        assertFalse(u.isNewerVersion("v2.3.3", "2.4.0"))
+    }
+
+    @Test
+    fun testId3v23TagHeaderAndRoundTrip() {
+        val editor = com.boumusic.player.audio.AndroidTagEditor
+        val fakeAudio = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x00, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+        val fakeJpeg = ByteArray(300) { 0x55 }
+        val tmp = java.io.File.createTempFile("boumusic_id3_test_", ".mp3")
+        try {
+            tmp.writeBytes(fakeAudio)
+            val ok = editor.writeId3v23Tag(tmp, "Canción Prueba", "Bouet", "Álbum Test", "Pop", fakeJpeg)
+            assertTrue("writeId3v23Tag debe escribir el encabezado ID3v2.3", ok)
+            val written = tmp.readBytes()
+            assertEquals('I'.code.toByte(), written[0])
+            assertEquals('D'.code.toByte(), written[1])
+            assertEquals('3'.code.toByte(), written[2])
+            val audioStart = editor.findId3v2EndOffset(written)
+            assertTrue("El fin del ID3v2 debe ser > 300 bytes", audioStart > 300)
+            assertEquals(fakeAudio.size, written.size - audioStart)
+            assertEquals(0xFF.toByte(), written[audioStart])
+            assertEquals(0xFB.toByte(), written[audioStart + 1])
+
+            // Sobrescribir de nuevo no debe duplicar etiquetas ni corromper frames de audio
+            val ok2 = editor.writeId3v23Tag(tmp, "Nuevo Título", "Otro Artista", "Nuevo Álbum", "Rock", null)
+            assertTrue(ok2)
+            val written2 = tmp.readBytes()
+            val audioStart2 = editor.findId3v2EndOffset(written2)
+            assertEquals(fakeAudio.size, written2.size - audioStart2)
+            assertEquals(0xFF.toByte(), written2[audioStart2])
+        } finally {
+            tmp.delete()
+        }
+    }
 }

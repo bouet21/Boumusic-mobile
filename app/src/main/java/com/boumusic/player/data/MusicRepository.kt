@@ -175,7 +175,7 @@ class MusicRepository(private val context: Context) {
             e.printStackTrace()
         }
 
-        songList
+        com.boumusic.player.audio.AndroidTagEditor.applyOverrides(context, songList)
     }
 
     suspend fun deleteLocalSong(song: Song): DeleteSongResult = withContext(Dispatchers.IO) {

@@ -52,6 +52,8 @@ class AndroidTrackDownloaderEngine(
 
     suspend fun executeDownload(
         task: DownloadTask,
+        embedCoverArt: Boolean = true,
+        subfolderName: String? = null,
         onUpdate: (DownloadTask) -> Unit
     ): Result<File?> = withContext(Dispatchers.IO) {
         val track = task.track
@@ -184,16 +186,35 @@ class AndroidTrackDownloaderEngine(
             }
 
             currentCoroutineContext().ensureActive()
+
+            // Incrustar metadatos + carátula HD en archivos MP3 (#8)
+            if (embedCoverArt && tempFile.extension.equals("mp3", ignoreCase = true)) {
+                onUpdate(task.copy(stage = DownloadStage.CONVERTING, progress = 0.95f, statusMessage = "Incrustando carátula HD y etiquetas..."))
+                val coverBytes = track.coverUrl?.let {
+                    com.boumusic.player.audio.AndroidTagEditor.downloadCoverBytes(it)
+                }
+                com.boumusic.player.audio.AndroidTagEditor.writeId3v23Tag(
+                    mp3File = tempFile,
+                    title = track.title,
+                    artist = track.artist,
+                    album = track.album,
+                    coverJpegBytes = coverBytes
+                )
+            }
+
             onUpdate(task.copy(stage = DownloadStage.CONVERTING, progress = 0.96f, statusMessage = "Guardando archivo..."))
+
+            val safeSubfolder = subfolderName?.let { sanitizeFilename(it).take(60) }?.takeIf { it.isNotBlank() }
 
             // 5. Destino LOCAL (Almacenamiento del Teléfono)
             if (task.destination.type == DestinationType.LOCAL) {
-                val savedFile = saveToLocalMusicStorage(tempFile, track)
+                val savedFile = saveToLocalMusicStorage(tempFile, track, safeSubfolder)
+                val destLabel = if (safeSubfolder != null) "Music/Boumusic/$safeSubfolder" else "Music/Boumusic"
                 onUpdate(
                     task.copy(
                         stage = DownloadStage.COMPLETED,
                         progress = 1.0f,
-                        statusMessage = "Guardado en Music/Boumusic",
+                        statusMessage = "Guardado en $destLabel",
                         outputFile = savedFile
                     )
                 )
@@ -214,10 +235,19 @@ class AndroidTrackDownloaderEngine(
             }
 
             onUpdate(task.copy(stage = DownloadStage.UPLOADING, progress = 0.97f, statusMessage = "Subiendo a ${serverConfig.name}..."))
-            val remoteDir = if (serverConfig.isSmb || serverConfig.isWebDav) {
+            val baseRemoteDir = if (serverConfig.isSmb || serverConfig.isWebDav) {
                 task.destination.remoteSubPath
             } else {
                 task.destination.remoteSubPath.ifBlank { "/" }
+            }
+            val remoteDir = if (safeSubfolder != null) {
+                if (baseRemoteDir.isBlank() || baseRemoteDir == "/") {
+                    if (serverConfig.isSmb) safeSubfolder else "/$safeSubfolder"
+                } else {
+                    "${baseRemoteDir.trimEnd('/')}/$safeSubfolder"
+                }
+            } else {
+                baseRemoteDir
             }
 
             val uploadRes = if (serverConfig.isSmb) {
@@ -262,7 +292,7 @@ class AndroidTrackDownloaderEngine(
      * - Android 10–17 (API 29+): usa MediaStore con IS_PENDING (compatible con Scoped Storage sin permisos extra).
      * - Android 7–9 (API 24–28): copia directa a Music/Boumusic + MediaScannerConnection.
      */
-    private fun saveToLocalMusicStorage(sourceFile: File, track: DownloadTrackItem): File? {
+    private fun saveToLocalMusicStorage(sourceFile: File, track: DownloadTrackItem, subfolder: String? = null): File? {
         val mimeType = when (sourceFile.extension.lowercase()) {
             "m4a", "mp4" -> "audio/mp4"
             "webm" -> "audio/webm"
@@ -272,13 +302,19 @@ class AndroidTrackDownloaderEngine(
             else -> "audio/mpeg"
         }
 
+        val relativeSubPath = if (!subfolder.isNullOrBlank()) {
+            "${Environment.DIRECTORY_MUSIC}/Boumusic/$subfolder"
+        } else {
+            "${Environment.DIRECTORY_MUSIC}/Boumusic"
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 val resolver = context.contentResolver
                 val values = ContentValues().apply {
                     put(MediaStore.Audio.Media.DISPLAY_NAME, sourceFile.name)
                     put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Boumusic")
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, relativeSubPath)
                     put(MediaStore.Audio.Media.IS_MUSIC, 1)
                     put(MediaStore.Audio.Media.IS_PENDING, 1)
                     if (track.title.isNotBlank()) put(MediaStore.Audio.Media.TITLE, track.title)
@@ -296,10 +332,9 @@ class AndroidTrackDownloaderEngine(
                             put(MediaStore.Audio.Media.IS_PENDING, 0)
                         }
                         resolver.update(uri, doneValues, null, null)
-                        return File(
-                            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Boumusic"),
-                            sourceFile.name
-                        )
+                        val baseDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Boumusic")
+                        val targetDir = if (!subfolder.isNullOrBlank()) File(baseDir, subfolder) else baseDir
+                        return File(targetDir, sourceFile.name)
                     } catch (e: Exception) {
                         try { resolver.delete(uri, null, null) } catch (_: Exception) {}
                         throw e
@@ -310,7 +345,8 @@ class AndroidTrackDownloaderEngine(
             }
         }
 
-        val musicDir = getTargetMusicDirectory()
+        val baseMusicDir = getTargetMusicDirectory()
+        val musicDir = if (!subfolder.isNullOrBlank()) File(baseMusicDir, subfolder) else baseMusicDir
         val targetFile = File(musicDir, sourceFile.name)
         val finalFile = try {
             if (!musicDir.exists()) musicDir.mkdirs()

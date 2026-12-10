@@ -1,6 +1,8 @@
 package com.boumusic.player.ui.screens
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.MusicNote
@@ -105,6 +108,7 @@ import com.boumusic.player.ui.components.ShareOptionsDialog
 import com.boumusic.player.ui.components.ShareQrDialog
 import com.boumusic.player.ui.components.SongListItem
 import com.boumusic.player.ui.components.StatsDialog
+import com.boumusic.player.ui.components.TagEditorDialog
 import com.boumusic.player.ui.theme.DarkBackground
 import com.boumusic.player.ui.theme.DarkCardBorder
 import com.boumusic.player.ui.theme.DarkSurface
@@ -150,6 +154,11 @@ fun MainScreen(
     val crossfadeSeconds by viewModel.crossfadeSeconds.collectAsState()
     val songSortOrder by viewModel.songSortOrder.collectAsState()
     val pendingDeleteConsent by viewModel.pendingDeleteConsent.collectAsState()
+    val favoriteIds by viewModel.favoriteSongIds.collectAsState()
+    val isAutoPlayEnabled by viewModel.isAutoPlayEnabled.collectAsState()
+    val isVisualizerEnabled by viewModel.isVisualizerEnabled.collectAsState()
+    val songToEditTags by viewModel.songToEditTags.collectAsState()
+    val availableUpdate by viewModel.availableUpdate.collectAsState()
 
     var songForOptionsMenu by remember { mutableStateOf<Song?>(null) }
     var songPendingDelete by remember { mutableStateOf<Song?>(null) }
@@ -195,6 +204,63 @@ fun MainScreen(
             onOpenEqualizer = { showEqualizerDialog = true },
             onOpenStats = { viewModel.setShowStatsDialog(true) },
             onDismiss = { showSettingsDialog = false }
+        )
+    }
+
+    // Diálogo de edición de metadatos y carátula (#4)
+    songToEditTags?.let { targetSong ->
+        TagEditorDialog(
+            song = targetSong,
+            viewModel = viewModel,
+            onDismiss = { viewModel.setSongToEditTags(null) }
+        )
+    }
+
+    // Diálogo de nueva versión disponible en GitHub Releases (#5)
+    availableUpdate?.let { upd ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissUpdateDialog() },
+            containerColor = DarkSurface,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "🚀 Nueva versión (${upd.versionTag})",
+                    color = NeonCyan,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column {
+                    Text(upd.title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    if (upd.notes.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = upd.notes.take(400) + if (upd.notes.length > 400) "..." else "",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        try {
+                            val url = upd.apkDownloadUrl ?: upd.releasePageUrl
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (_: Exception) {}
+                        viewModel.dismissUpdateDialog()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonCyan)
+                ) {
+                    Text("Descargar APK", color = DarkBackground, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
+                    Text("Más tarde", color = TextSecondary)
+                }
+            }
         )
     }
 
@@ -390,6 +456,31 @@ fun MainScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+
+                    if (!s.isFtp) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    songForOptionsMenu = null
+                                    viewModel.setSongToEditTags(s)
+                                }
+                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, tint = NeonCyan)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "Editar metadatos y carátula",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     if (!s.isFtp && s.dataPath.isNotBlank()) {
@@ -1028,6 +1119,8 @@ fun MainScreen(
                                         SongListItem(
                                             song = song,
                                             isPlayingThis = isPlayingThis,
+                                            isFavorite = favoriteIds.contains(song.id),
+                                            onToggleFavorite = { viewModel.toggleFavorite(song) },
                                             onClick = { viewModel.playSong(song) },
                                             onMenuClick = { songForOptionsMenu = song }
                                         )
@@ -1067,6 +1160,9 @@ fun MainScreen(
                         isShuffleEnabled = isShuffleEnabled,
                         repeatMode = repeatMode,
                         sleepTimerMinutesLeft = sleepTimerMinutesLeft,
+                        isFavorite = favoriteIds.contains(song.id),
+                        isAutoPlayEnabled = isAutoPlayEnabled,
+                        isVisualizerEnabled = isVisualizerEnabled,
                         onCollapse = { viewModel.setNowPlayingExpanded(false) },
                         onPlayPauseClick = { viewModel.togglePlayPause() },
                         onPreviousClick = { viewModel.skipPrevious() },
@@ -1074,6 +1170,9 @@ fun MainScreen(
                         onSeek = { viewModel.seekTo(it) },
                         onToggleShuffle = { viewModel.toggleShuffle() },
                         onCycleRepeat = { viewModel.cycleRepeatMode() },
+                        onToggleFavorite = { viewModel.toggleFavorite(song) },
+                        onToggleAutoPlay = { viewModel.toggleAutoPlay() },
+                        onEditTagsClick = { viewModel.setSongToEditTags(it) },
                         onSetSleepTimer = { viewModel.setSleepTimer(it) },
                         onShareClick = { viewModel.openShareOptions(it) },
                         onDeleteClick = { songPendingDelete = it },

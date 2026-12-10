@@ -386,6 +386,15 @@ class HistoryAndStatsManager(private val context: Context) {
         }
     }
 
+    fun getAllPlayedSongIds(): Set<Long> = historyMap.keys.toSet()
+
+    fun getMostPlayedSongIds(limit: Int = 50): List<Long> =
+        historyMap.values
+            .filter { it.playCount > 0 }
+            .sortedByDescending { it.playCount }
+            .take(limit)
+            .map { it.songId }
+
     fun exportSyncData(): JSONObject {
         val root = JSONObject()
         val historyArray = JSONArray()

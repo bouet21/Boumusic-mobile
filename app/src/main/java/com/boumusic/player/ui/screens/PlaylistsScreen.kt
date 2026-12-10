@@ -2,6 +2,7 @@ package com.boumusic.player.ui.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +70,7 @@ import com.boumusic.player.ui.theme.NeonCyan
 import com.boumusic.player.ui.theme.TextPrimary
 import com.boumusic.player.ui.theme.TextSecondary
 import com.boumusic.player.ui.viewmodel.MusicViewModel
+import com.boumusic.player.ui.viewmodel.SmartPlaylistType
 
 @Composable
 fun PlaylistsScreen(
@@ -80,6 +82,8 @@ fun PlaylistsScreen(
     val allSongs by viewModel.songs.collectAsState()
     val currentSong by viewModel.currentSong.collectAsState()
     val selectedPlaylist by viewModel.selectedPlaylist.collectAsState()
+    val selectedSmart by viewModel.selectedSmartPlaylist.collectAsState()
+    val favoriteIds by viewModel.favoriteSongIds.collectAsState()
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
@@ -275,7 +279,82 @@ fun PlaylistsScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (selectedPlaylist != null) {
+        if (selectedSmart != null) {
+            val smart = selectedSmart!!
+            val smartSongs = remember(smart, allSongs, favoriteIds) { viewModel.getSmartPlaylistSongs(smart) }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    IconButton(onClick = { viewModel.selectSmartPlaylist(null) }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = TextPrimary)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = smart.title,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp),
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${smartSongs.size} canciones",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (smartSongs.isNotEmpty()) {
+                        IconButton(
+                            onClick = { viewModel.playSmartPlaylist(smart) },
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(NeonCyan)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Reproducir lista inteligente", tint = DarkBackground)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (smartSongs.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Todavía no hay canciones en esta lista inteligente.",
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = TextSecondary
+                        )
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.weight(1f)) {
+                        items(smartSongs, key = { it.id }) { song ->
+                            SongListItem(
+                                song = song,
+                                isPlayingThis = (currentSong?.id == song.id),
+                                isFavorite = favoriteIds.contains(song.id),
+                                onToggleFavorite = { viewModel.toggleFavorite(song) },
+                                onClick = { viewModel.playSmartPlaylist(smart, song) }
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                    }
+                }
+            }
+        } else if (selectedPlaylist != null) {
             // Vista de detalle de la lista seleccionada
             val playlist = selectedPlaylist!!
             val playlistSongs = remember(playlist, allSongs) { viewModel.getPlaylistSongs(playlist) }
@@ -417,7 +496,66 @@ fun PlaylistsScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Listas Inteligentes (#3)
+                Text(
+                    text = "LISTAS INTELIGENTES",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold),
+                    color = NeonCyan
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val smartTypes = SmartPlaylistType.values()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (i in smartTypes.indices step 2) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (j in i until minOf(i + 2, smartTypes.size)) {
+                                val st = smartTypes[j]
+                                val count = remember(st, allSongs, favoriteIds) {
+                                    viewModel.getSmartPlaylistSongs(st).size
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(DarkSurface)
+                                        .border(1.dp, DarkCardBorder, RoundedCornerShape(12.dp))
+                                        .clickable { viewModel.selectSmartPlaylist(st) }
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = st.title,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "$count canciones",
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "TUS LISTAS",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold),
+                    color = ElectricPurple
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
                 if (playlists.isEmpty()) {
                     Box(

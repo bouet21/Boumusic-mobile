@@ -68,6 +68,8 @@ import com.boumusic.player.ui.theme.AppThemeState
 import com.boumusic.player.ui.theme.ThemeManager
 import com.boumusic.player.ui.theme.ThemePreset
 import java.io.File
+import androidx.compose.material.icons.filled.SystemUpdateAlt
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -109,6 +111,10 @@ fun SettingsDialog(
     val excludedFolders by viewModel.excludedFolders.collectAsState()
     val ignoreMessaging by viewModel.ignoreMessagingAudio.collectAsState()
     val minDurationSec by viewModel.minDurationSeconds.collectAsState()
+    val isVisualizerEnabled by viewModel.isVisualizerEnabled.collectAsState()
+    val isAutoPlayEnabled by viewModel.isAutoPlayEnabled.collectAsState()
+    val isCheckingUpdates by viewModel.isCheckingUpdates.collectAsState()
+    val updateStatusMessage by viewModel.updateStatusMessage.collectAsState()
     var selectedTab by remember { mutableStateOf(0) } // 0: General, 1: Personalización
 
     AlertDialog(
@@ -225,6 +231,56 @@ fun SettingsDialog(
                     Switch(
                         checked = autoSkipFtp,
                         onCheckedChange = { autoSkipFtp = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = NeonCyan,
+                            checkedTrackColor = NeonCyan.copy(alpha = 0.3f)
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(DarkSurfaceVariant)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Visualizador de audio", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Barras de espectro neón en el reproductor", color = TextSecondary, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = isVisualizerEnabled,
+                        onCheckedChange = { viewModel.setVisualizerEnabled(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = NeonCyan,
+                            checkedTrackColor = NeonCyan.copy(alpha = 0.3f)
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(DarkSurfaceVariant)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Radio infinita / Auto-play", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Al terminar la cola, continúa con temas similares", color = TextSecondary, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = isAutoPlayEnabled,
+                        onCheckedChange = { viewModel.toggleAutoPlay() },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = NeonCyan,
                             checkedTrackColor = NeonCyan.copy(alpha = 0.3f)
@@ -445,6 +501,28 @@ fun SettingsDialog(
                         Text("Reproductor de audio nativo con soporte SMB (Windows/Linux), FTP, FTPS, WebDAV, streaming en red, ecualizador, crossfade y transferencia sin cables.", color = TextSecondary, fontSize = 12.sp)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text("100% libre, sin publicidad ni rastreadores.", color = NeonCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = { viewModel.checkForUpdates(silent = false) },
+                            enabled = !isCheckingUpdates,
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (isCheckingUpdates) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), color = DarkBackground, strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                            } else {
+                                Icon(Icons.Default.SystemUpdateAlt, contentDescription = null, tint = DarkBackground, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text("Buscar actualizaciones", color = DarkBackground, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (!updateStatusMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(updateStatusMessage!!, color = NeonCyan, fontSize = 11.sp)
+                        }
                     }
                 }
             }
