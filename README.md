@@ -1,6 +1,6 @@
 # 🎵 Boumusic — Reproductor de Música Nativo para Android
 
-[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-mobile?color=00F5D4&label=Versi%C3%B3n%20v2.3.3)](https://github.com/bouet21/Boumusic-mobile/releases/latest)
+[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-mobile?color=00F5D4&label=Versi%C3%B3n%20v2.4.0)](https://github.com/bouet21/Boumusic-mobile/releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%20%E2%80%93%2017%20(API%2024%E2%80%9337)-7B2CBF)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-blue)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-brightgreen)](https://developer.android.com/jetpack/compose)
@@ -13,18 +13,30 @@
 
 ---
 
-## 📲 Descarga Directa (v2.3.3)
+## 📲 Descarga Directa (v2.4.0)
 
 Descarga la versión más reciente en formato APK firmada y verificada, lista para instalar en móviles con **Android 7 a 17** (incluyendo Samsung Galaxy Note 10+, Android 10–16 y Android 17):
 
-👉 **[Descargar Boumusic v2.3.3 (APK)](https://github.com/bouet21/Boumusic-mobile/releases/download/v2.3.3/Boumusic.apk)**  
+👉 **[Descargar Boumusic v2.4.0 (APK)](https://github.com/bouet21/Boumusic-mobile/releases/download/v2.4.0/Boumusic.apk)**  
 *(o consulta todas las versiones en la sección de [Releases de GitHub](https://github.com/bouet21/Boumusic-mobile/releases))*
 
 ### 🔒 Verificación de Integridad (SHA-256)
 
 ```text
-e944bebb9385f3acf9965622beb33d5bbd7705b7b2fe57e9fc99b41c33803fde  Boumusic.apk
+152ebe303b8cc42099a2207c6f2567676bb2320ba3c9789e088cba4e4523a757  Boumusic.apk
 ```
+
+---
+
+## 🆕 Novedades de la v2.4.0: Favoritas, Modo Offline, Editor de Tags, Visualizador y Descargador Pro
+
+* ❤️ **Favoritas y Listas Inteligentes**: botón de *Me gusta (❤️)* en canciones y reproductor (sincronizado en backup JSON con PC Desktop) + 4 listas automáticas (*❤️ Favoritas*, *🆕 Recientes*, *🔥 Más escuchadas* y *✨ Sin escuchar*).
+* ✈️ **Modo Offline para Servidores Remotos (SMB / FTP / FTPS / WebDAV / Subsonic)**: guarda pistas o carpetas enteras del servidor en el teléfono para reproducirlas sin conexión o en modo avión desde la tarjeta **Modo Offline**.
+* 🏷️ **Editor de Metadatos y Carátulas HD**: nueva opción *"Editar metadatos y carátula"* con autocompletado online de metadatos y carátulas HD, selección desde galería, escritor nativo ID3v2.3+APIC para MP3 y persistencia compatible con Scoped Storage (Android 10–17).
+* 📊 **Visualizador de Audio Neón**: espectro de barras reactivo en el reproductor a pantalla completa (sin pedir permiso de micrófono), activable desde *Ajustes*.
+* 📥 **Descargador Pro**: nuevos toggles para **carátula HD incrustada**, **organización en subcarpetas** (`Music/Boumusic/<Álbum o Artista>` y remoto) y **auto-crear playlist** al descargar todas.
+* 🔀 **Radio Infinita / Auto-play Inteligente**: continúa automáticamente con canciones similares de tu biblioteca al acabar la cola (`∞` en el reproductor o en *Ajustes*).
+* 🔄 **Buscador de Actualizaciones Integrado**: comprobación silenciosa al arrancar y botón manual en *Ajustes* conectado a GitHub Releases.
 
 ---
 
