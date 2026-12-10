@@ -663,7 +663,7 @@ private fun MobileAudioVisualizerBar(
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
             phase += 1L
-            delay(50)
+            delay(33) // ~30 FPS fluido
         }
     }
 
@@ -672,7 +672,7 @@ private fun MobileAudioVisualizerBar(
         val barCount = 24
         val gap = 6f
         val barWidth = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(3f)
-        val t = phase * 0.24
+        val t = phase * 0.17
         val seedOffset = (seed % 97).toDouble() * 0.13
 
         for (i in 0 until barCount) {

@@ -84,6 +84,7 @@ fun PlaylistsScreen(
     val selectedPlaylist by viewModel.selectedPlaylist.collectAsState()
     val selectedSmart by viewModel.selectedSmartPlaylist.collectAsState()
     val favoriteIds by viewModel.favoriteSongIds.collectAsState()
+    val historySongs by viewModel.historySongs.collectAsState()
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
@@ -281,7 +282,7 @@ fun PlaylistsScreen(
     Box(modifier = modifier.fillMaxSize()) {
         if (selectedSmart != null) {
             val smart = selectedSmart!!
-            val smartSongs = remember(smart, allSongs, favoriteIds) { viewModel.getSmartPlaylistSongs(smart) }
+            val smartSongs = remember(smart, allSongs, favoriteIds, historySongs) { viewModel.getSmartPlaylistSongs(smart) }
 
             Column(
                 modifier = Modifier
@@ -515,7 +516,7 @@ fun PlaylistsScreen(
                         ) {
                             for (j in i until minOf(i + 2, smartTypes.size)) {
                                 val st = smartTypes[j]
-                                val count = remember(st, allSongs, favoriteIds) {
+                                val count = remember(st, allSongs, favoriteIds, historySongs) {
                                     viewModel.getSmartPlaylistSongs(st).size
                                 }
                                 Column(

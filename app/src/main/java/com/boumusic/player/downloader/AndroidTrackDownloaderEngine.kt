@@ -187,19 +187,24 @@ class AndroidTrackDownloaderEngine(
 
             currentCoroutineContext().ensureActive()
 
-            // Incrustar metadatos + carátula HD en archivos MP3 (#8)
-            if (embedCoverArt && tempFile.extension.equals("mp3", ignoreCase = true)) {
-                onUpdate(task.copy(stage = DownloadStage.CONVERTING, progress = 0.95f, statusMessage = "Incrustando carátula HD y etiquetas..."))
+            // Incrustar metadatos + carátula HD en MP3 y guardar caché de carátula HD para M4A/todos los formatos (#8)
+            if (embedCoverArt) {
                 val coverBytes = track.coverUrl?.let {
+                    onUpdate(task.copy(stage = DownloadStage.CONVERTING, progress = 0.95f, statusMessage = "Descargando carátula HD..."))
                     com.boumusic.player.audio.AndroidTagEditor.downloadCoverBytes(it)
                 }
-                com.boumusic.player.audio.AndroidTagEditor.writeId3v23Tag(
-                    mp3File = tempFile,
-                    title = track.title,
-                    artist = track.artist,
-                    album = track.album,
-                    coverJpegBytes = coverBytes
-                )
+                if (tempFile.extension.equals("mp3", ignoreCase = true)) {
+                    com.boumusic.player.audio.AndroidTagEditor.writeId3v23Tag(
+                        mp3File = tempFile,
+                        title = track.title,
+                        artist = track.artist,
+                        album = track.album,
+                        coverJpegBytes = coverBytes
+                    )
+                }
+                if (coverBytes != null && task.destination.type == DestinationType.LOCAL) {
+                    com.boumusic.player.audio.AndroidTagEditor.saveCoverForDownloadedFile(context, tempFile.name, coverBytes)
+                }
             }
 
             onUpdate(task.copy(stage = DownloadStage.CONVERTING, progress = 0.96f, statusMessage = "Guardando archivo..."))

@@ -878,9 +878,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val mediaId = mediaItem?.mediaId?.toLongOrNull()
-                // Buscar canción tanto en canciones locales como en la lista activa del FTP o playlist
+                // Buscar canción en biblioteca local, cola FTP o cola activa (incl. Modo Offline)
                 val found = _songs.value.find { it.id == mediaId }
                     ?: _currentFtpPlaylist.value.find { it.id == mediaId }
+                    ?: _playbackQueue.value.find { it.id == mediaId }
 
                 _currentSong.value = found
                 _currentPosition.value = 0L
@@ -896,9 +897,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     mediaController?.volume = 1.0f
                 }
 
-                // Si es una canción remota FTP y no estamos conectados al servidor FTP
+                // Si es una canción remota FTP y no estamos conectados (salvo que tenga copia Offline local)
                 if (found != null && found.isFtp) {
-                    if (!_isFtpConnected.value || !ftpManager.isConnected) {
+                    val hasOfflineCopy = offlineSyncManager.getLocalFileIfSynced(found.ftpServerHost, found.ftpPath) != null
+                    if (!hasOfflineCopy && (!_isFtpConnected.value || !ftpManager.isConnected)) {
                         handleFtpSongUnavailable(found, player)
                         return
                     }
@@ -1951,6 +1953,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val current = _currentSong.value
                 if (current != null && current.isFtp) {
                     skipToNextFtpFolder()
+                } else if (_isAutoPlayEnabled.value) {
+                    val excludeIds = _playbackQueue.value.map { s -> s.id }.toSet()
+                    val nextAuto = pickAutoPlayNextSong(current, excludeIds)
+                    if (nextAuto != null) {
+                        val newQueue = _playbackQueue.value + nextAuto
+                        playSongList(newQueue, newQueue.lastIndex)
+                    }
                 }
             }
         }
@@ -2221,6 +2230,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         historyManager.removeSongFromHistory(song.id)
+        if (_favoriteSongIds.value.contains(song.id)) {
+            val updatedFavs = _favoriteSongIds.value - song.id
+            _favoriteSongIds.value = updatedFavs
+            audioPrefs.edit().putStringSet("favorite_song_ids", updatedFavs.map { it.toString() }.toSet()).apply()
+        }
 
         if (!song.isFtp) {
             loadSongs()

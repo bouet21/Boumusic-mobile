@@ -193,7 +193,42 @@ object AndroidTagEditor {
     }
 
     private fun overridesFile(context: Context): File = File(context.filesDir, "custom_tags.json")
+    private fun downloadCoversFile(context: Context): File = File(context.filesDir, "download_covers.json")
     private fun coversDir(context: Context): File = File(context.filesDir, "custom_covers").apply { if (!exists()) mkdirs() }
+
+    /**
+     * Guarda una carátula HD asociada al nombre de archivo (para pistas .m4a/.mp3 descargadas).
+     */
+    fun saveCoverForDownloadedFile(context: Context, fileName: String, coverJpegBytes: ByteArray) {
+        if (fileName.isBlank() || coverJpegBytes.size <= 256) return
+        try {
+            val key = fileName.substringBeforeLast('.').lowercase().trim()
+            val coverFile = File(coversDir(context), "dl_${key.hashCode().toUInt().toString(16)}.jpg")
+            coverFile.writeBytes(coverJpegBytes)
+            val f = downloadCoversFile(context)
+            val json = if (f.exists()) JSONObject(f.readText(Charsets.UTF_8)) else JSONObject()
+            json.put(key, coverFile.absolutePath)
+            f.writeText(json.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {}
+    }
+
+    private fun loadDownloadedCovers(context: Context): Map<String, String> {
+        val f = downloadCoversFile(context)
+        if (!f.exists()) return emptyMap()
+        return try {
+            val json = JSONObject(f.readText(Charsets.UTF_8))
+            val out = mutableMapOf<String, String>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val p = json.optString(k, "")
+                if (p.isNotBlank() && File(p).exists()) out[k] = p
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
 
     fun loadOverrides(context: Context): Map<Long, CustomTagOverride> {
         val file = overridesFile(context)
@@ -241,15 +276,22 @@ object AndroidTagEditor {
 
     fun applyOverrides(context: Context, songs: List<Song>): List<Song> {
         val map = loadOverrides(context)
-        if (map.isEmpty()) return songs
+        val dlCovers = loadDownloadedCovers(context)
+        if (map.isEmpty() && dlCovers.isEmpty()) return songs
         return songs.map { s ->
-            val ov = map[s.id] ?: return@map s
+            val ov = map[s.id]
+            val dlCoverPath = if (ov?.customCoverPath == null && s.dataPath.isNotBlank()) {
+                val baseKey = File(s.dataPath).nameWithoutExtension.lowercase().trim()
+                dlCovers[baseKey]
+            } else null
+
+            if (ov == null && dlCoverPath == null) return@map s
             s.copy(
-                title = ov.title.ifBlank { s.title },
-                artist = ov.artist.ifBlank { s.artist },
-                album = ov.album.ifBlank { s.album },
-                genre = ov.genre.ifBlank { s.genre },
-                albumArtUri = ov.customCoverPath?.let { Uri.fromFile(File(it)) } ?: s.albumArtUri
+                title = ov?.title?.ifBlank { s.title } ?: s.title,
+                artist = ov?.artist?.ifBlank { s.artist } ?: s.artist,
+                album = ov?.album?.ifBlank { s.album } ?: s.album,
+                genre = ov?.genre?.ifBlank { s.genre } ?: s.genre,
+                albumArtUri = (ov?.customCoverPath ?: dlCoverPath)?.let { Uri.fromFile(File(it)) } ?: s.albumArtUri
             )
         }
     }
