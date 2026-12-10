@@ -1,6 +1,6 @@
 # 🎵 Boumusic — Reproductor de Música Nativo para Android
 
-[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-mobile?color=00F5D4&label=Versi%C3%B3n%20v2.4.0)](https://github.com/bouet21/Boumusic-mobile/releases/latest)
+[![Release](https://img.shields.io/github/v/release/bouet21/Boumusic-mobile?color=00F5D4&label=Versi%C3%B3n%20v2.4.1)](https://github.com/bouet21/Boumusic-mobile/releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%20%E2%80%93%2017%20(API%2024%E2%80%9337)-7B2CBF)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-blue)](https://kotlinlang.org)
 [![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-brightgreen)](https://developer.android.com/jetpack/compose)
@@ -13,18 +13,26 @@
 
 ---
 
-## 📲 Descarga Directa (v2.4.0)
+## 📲 Descarga Directa (v2.4.1)
 
 Descarga la versión más reciente en formato APK firmada y verificada, lista para instalar en móviles con **Android 7 a 17** (incluyendo Samsung Galaxy Note 10+, Android 10–16 y Android 17):
 
-👉 **[Descargar Boumusic v2.4.0 (APK)](https://github.com/bouet21/Boumusic-mobile/releases/download/v2.4.0/Boumusic.apk)**  
+👉 **[Descargar Boumusic v2.4.1 (APK)](https://github.com/bouet21/Boumusic-mobile/releases/download/v2.4.1/Boumusic.apk)**  
 *(o consulta todas las versiones en la sección de [Releases de GitHub](https://github.com/bouet21/Boumusic-mobile/releases))*
 
 ### 🔒 Verificación de Integridad (SHA-256)
 
 ```text
-152ebe303b8cc42099a2207c6f2567676bb2320ba3c9789e088cba4e4523a757  Boumusic.apk
+6459c192b527ee6cfa0378ec7f52efc03ae6127a7e5c547e7a9131d995e51564  Boumusic.apk
 ```
+
+---
+
+## 🛠️ Novedades de la v2.4.1
+
+* ✈️ **Modo Offline multi-pista y en Playlists**: corregido el paso a la segunda pista offline y evitado el salto automático al reproducir temas remotos ya guardados offline dentro de playlists sin conexión.
+* 🖼️ **Carátula HD en descargas `.m4a`**: las canciones descargadas por YouTube InnerTube guardan y muestran automáticamente su carátula HD.
+* 🔀 **Auto-play al pulsar *Siguiente*** + refresco en vivo de Listas Inteligentes y visualizador a 30 FPS.
 
 ---
 
